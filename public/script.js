@@ -391,6 +391,8 @@ function showView(viewName) {
         }
 
         if (viewName === 'reporte-ventas-mesas') inicializarVentasMesas();
+
+        if (viewName === 'estado-resultados-restaurante') inicializarEstadoResultados();
     }
 
     // 4. Activar visualmente el ítem
@@ -3944,6 +3946,420 @@ async function exportarVentasMesas(formato, btn) {
         URL.revokeObjectURL(link.href);
     } catch (error) {
         console.error('Error exportando ventas por tipo de mesa:', error);
+        alert(error.message || 'Error al exportar');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = original;
+    }
+}
+
+// ==========================================
+//  ESTADOS RESULTADOS: ESTADO RESULTADOS RESTAURANTE
+//  Resumen de resultados (R_Estado_Resultado vía sp_Estado_Resultados).
+// ==========================================
+const ER_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const ER_ANIO_MINIMO = 2015;
+let erInitialized = false;
+let erReport = null;
+let erAplicados = null;
+let erSequence = 0;
+const erCharts = { waterfall: null, dist: null };
+
+function erMoney(value) {
+    return 'S/ ' + Number(value || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function erPct(value) {
+    return Number(value || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' %';
+}
+
+function erIcono(clase, extra = '') {
+    const i = document.createElement('i');
+    i.className = 'fas ' + (/^fa-[a-z0-9-]+$/.test(String(clase)) ? clase : 'fa-circle-info') + (extra ? ' ' + extra : '');
+    i.setAttribute('aria-hidden', 'true');
+    return i;
+}
+
+function erLimitarMeses() {
+    const hoy = new Date();
+    const anio = Number(document.getElementById('er-anio').value);
+    const mesSelect = document.getElementById('er-mes');
+    Array.from(mesSelect.options).forEach(option => {
+        option.disabled = anio === hoy.getFullYear() && Number(option.value) > hoy.getMonth() + 1;
+    });
+    if (mesSelect.selectedOptions[0]?.disabled) mesSelect.value = String(hoy.getMonth() + 1);
+}
+
+async function erCargarEmpresas() {
+    const select = document.getElementById('er-empresa');
+    try {
+        const response = await fetch('/api/empresas-permitidas');
+        if (!response.ok) return;
+        const empresas = await response.json();
+        (empresas || []).filter(e => e.tabla200_numero !== null && e.tabla200_numero !== undefined)
+            .sort((a, b) => Number(a.tabla200_numero) - Number(b.tabla200_numero))
+            .forEach(e => {
+                const option = document.createElement('option');
+                option.value = String(e.tabla200_numero);
+                option.textContent = e.nombre_visible || e.nombre_ventas;
+                select.appendChild(option);
+            });
+    } catch (error) {
+        console.error('No se pudieron cargar las empresas del estado de resultados:', error);
+    }
+}
+
+async function inicializarEstadoResultados() {
+    if (!erInitialized) {
+        erInitialized = true;
+        const hoy = new Date();
+        // Por defecto el último mes cerrado: el mes en curso aún está incompleto.
+        const base = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+        const mesSelect = document.getElementById('er-mes');
+        ER_MESES.forEach((nombre, i) => mesSelect.add(new Option(nombre, String(i + 1))));
+        const anioSelect = document.getElementById('er-anio');
+        for (let anio = hoy.getFullYear(); anio >= ER_ANIO_MINIMO; anio--) anioSelect.add(new Option(String(anio), String(anio)));
+        mesSelect.value = String(base.getMonth() + 1);
+        anioSelect.value = String(base.getFullYear());
+        anioSelect.addEventListener('change', erLimitarMeses);
+        erLimitarMeses();
+        ['er-empresa', 'er-mes', 'er-anio'].forEach(id => document.getElementById(id).addEventListener('change', erMarcarPendiente));
+        await erCargarEmpresas();
+        new MutationObserver(() => { if (erReport) erRenderCharts(); })
+            .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                const vista = document.getElementById('view-estado-resultados-restaurante');
+                if (erReport && vista.style.display !== 'none') erRenderCharts();
+            }, 200);
+        });
+    }
+    if (!erReport && document.getElementById('er-empresa').value) await erGenerar();
+    else if (!document.getElementById('er-empresa').value) erMostrarEstado('info', 'fa-building', 'Sin empresas asignadas', 'Solicite al administrador que le asigne una empresa para consultar su estado de resultados.');
+}
+
+function erFiltros() {
+    return {
+        empresa: document.getElementById('er-empresa').value,
+        mes: Number(document.getElementById('er-mes').value),
+        anio: Number(document.getElementById('er-anio').value)
+    };
+}
+
+function erMarcarPendiente() {
+    if (!erReport || !erAplicados) return;
+    const f = erFiltros();
+    const cambio = f.empresa !== erAplicados.empresa || f.mes !== erAplicados.mes || f.anio !== erAplicados.anio;
+    document.getElementById('er-btn-generar').classList.toggle('er-pending', cambio);
+}
+
+function erMostrarEstado(tono, icono, titulo, detalle = '') {
+    const box = document.getElementById('er-status');
+    box.replaceChildren();
+    if (!tono) { box.hidden = true; return; }
+    box.className = `er-status er-status-${tono}`;
+    const icon = erIcono(icono, tono === 'loading' ? 'fa-spin' : '');
+    const texto = document.createElement('div');
+    const strong = document.createElement('strong');
+    strong.textContent = titulo;
+    texto.appendChild(strong);
+    if (detalle) { const p = document.createElement('p'); p.textContent = detalle; texto.appendChild(p); }
+    box.append(icon, texto);
+    box.hidden = false;
+}
+
+function erActualizarHero(empresaNombre, periodo) {
+    document.getElementById('er-hero-empresa').textContent = empresaNombre || '—';
+    document.getElementById('er-hero-periodo').textContent = periodo || '—';
+}
+
+async function erGenerar() {
+    const f = erFiltros();
+    if (!f.empresa) { alert('Seleccione una empresa.'); return; }
+    if (!(f.mes >= 1 && f.mes <= 12) || !f.anio) { alert('Seleccione el mes y el año.'); return; }
+    const empresaNombre = document.getElementById('er-empresa').selectedOptions[0]?.textContent || '';
+    const periodo = `${ER_MESES[f.mes - 1]} ${f.anio}`;
+    const btn = document.getElementById('er-btn-generar');
+    const original = btn.innerHTML;
+    const sequence = ++erSequence;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generando...';
+    document.getElementById('er-btn-excel').disabled = true;
+    document.getElementById('er-btn-pdf').disabled = true;
+    erActualizarHero(empresaNombre, periodo);
+    erMostrarEstado('loading', 'fa-circle-notch', 'Calculando el estado de resultados…', `${empresaNombre} · ${periodo}`);
+    try {
+        const response = await fetch('/api/reports/estado-resultados', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (sequence !== erSequence) return;
+        if (!response.ok) {
+            const error = new Error(data.message || 'No se pudo generar el estado de resultados.');
+            error.status = response.status;
+            throw error;
+        }
+        erReport = data;
+        erAplicados = f;
+        erMostrarEstado(null);
+        erRender();
+        document.getElementById('er-btn-excel').disabled = false;
+        document.getElementById('er-btn-pdf').disabled = false;
+    } catch (error) {
+        if (sequence !== erSequence) return;
+        erReport = null;
+        erAplicados = null;
+        document.getElementById('er-content').hidden = true;
+        document.getElementById('er-hero-badge').hidden = true;
+        if (error.status === 422) erMostrarEstado('empty', 'fa-receipt', 'Sin ventas en el período', `${empresaNombre} no registra ventas en ${periodo}. Elija otro mes para ver su estado de resultados.`);
+        else if (error.status === 403) erMostrarEstado('error', 'fa-lock', 'Acceso restringido', error.message);
+        else if (error.status === 503) erMostrarEstado('warning', 'fa-hourglass-half', 'Reporte ocupado', error.message);
+        else erMostrarEstado('error', 'fa-triangle-exclamation', 'No se pudo generar el reporte', error.message || 'Intente nuevamente.');
+    } finally {
+        if (sequence === erSequence) {
+            btn.disabled = false;
+            btn.innerHTML = original;
+            btn.classList.remove('er-pending');
+        }
+    }
+}
+
+function erRender() {
+    const r = erReport;
+    erActualizarHero(r.filtros.empresa, r.filtros.periodo);
+    const badge = document.getElementById('er-hero-badge');
+    badge.replaceChildren();
+    badge.className = 'er-hero-badge ' + (r.perdida ? 'is-loss' : 'is-profit');
+    const badgeLabel = document.createElement('span');
+    badgeLabel.textContent = r.perdida ? 'Pérdida neta' : 'Margen neto';
+    const badgeValue = document.createElement('strong');
+    badgeValue.textContent = erPct(r.kpis.utilidadNeta.porcentaje);
+    badge.append(erIcono(r.perdida ? 'fa-arrow-trend-down' : 'fa-arrow-trend-up'), badgeLabel, badgeValue);
+    badge.hidden = false;
+    document.getElementById('er-content').hidden = false;
+    erRenderKPIs();
+    erRenderTabla();
+    erRenderCharts();
+}
+
+function erRenderKPIs() {
+    const k = erReport.kpis;
+    const tarjetas = [
+        { label: 'Ventas netas', icono: 'fa-cash-register', tono: 'blue', data: k.ventas, sub: 'Base del análisis (100 %)' },
+        { label: 'Utilidad bruta', icono: 'fa-coins', tono: 'navy', data: k.utilidadBruta, sub: 'Margen bruto' },
+        { label: 'Utilidad operativa', icono: 'fa-gears', tono: 'navy', data: k.utilidadOperativa, sub: 'Margen operativo' },
+        { label: erReport.perdida ? 'Pérdida neta' : 'Utilidad neta', icono: 'fa-sack-dollar', tono: erReport.perdida ? 'red' : 'green', data: k.utilidadNeta, sub: 'Margen neto' }
+    ];
+    const cont = document.getElementById('er-kpis');
+    cont.replaceChildren(...tarjetas.map((t, i) => {
+        const card = document.createElement('article');
+        card.className = `er-kpi er-tone-${t.tono}`;
+        const icon = document.createElement('span');
+        icon.className = 'er-kpi-icon';
+        icon.appendChild(erIcono(t.icono));
+        const body = document.createElement('div');
+        body.className = 'er-kpi-body';
+        const label = document.createElement('span');
+        label.className = 'er-kpi-label';
+        label.textContent = t.label;
+        const value = document.createElement('strong');
+        value.textContent = erMoney(t.data.monto);
+        const meter = document.createElement('div');
+        meter.className = 'er-kpi-meter';
+        const fill = document.createElement('span');
+        fill.style.width = `${Math.min(Math.abs(Number(t.data.porcentaje) || 0), 100)}%`;
+        meter.appendChild(fill);
+        const sub = document.createElement('small');
+        sub.textContent = i === 0 ? t.sub : `${t.sub}: ${erPct(t.data.porcentaje)}`;
+        body.append(label, value, meter, sub);
+        card.append(icon, body);
+        return card;
+    }));
+}
+
+function erRenderTabla() {
+    const tbody = document.getElementById('er-table-body');
+    tbody.replaceChildren(...erReport.filas.map(fila => {
+        const tr = document.createElement('tr');
+        tr.className = `er-row er-row-${fila.tipo}` + (fila.tipo === 'resultado' && fila.monto < 0 ? ' is-loss' : '');
+        const tdConcepto = document.createElement('td');
+        const concepto = document.createElement('div');
+        concepto.className = 'er-concept';
+        const icon = document.createElement('span');
+        icon.className = 'er-concept-icon';
+        icon.style.setProperty('--er-color', /^#[0-9a-f]{6}$/i.test(fila.color) ? fila.color : '#64748B');
+        icon.appendChild(erIcono(fila.icono));
+        const signo = document.createElement('span');
+        signo.className = 'er-sign';
+        signo.textContent = fila.signo || '';
+        signo.title = fila.tipo === 'costo' ? 'Resta' : fila.tipo === 'ingreso' ? 'Suma' : 'Resultado';
+        const nombre = document.createElement('span');
+        nombre.className = 'er-concept-name';
+        nombre.textContent = fila.etiqueta;
+        concepto.append(icon, signo, nombre);
+        tdConcepto.appendChild(concepto);
+        const tdMonto = document.createElement('td');
+        tdMonto.className = 'er-amount';
+        tdMonto.textContent = erMoney(fila.monto);
+        const tdPct = document.createElement('td');
+        tdPct.className = 'er-pct';
+        const pctWrap = document.createElement('div');
+        pctWrap.className = 'er-pct-cell';
+        const bar = document.createElement('span');
+        bar.className = 'er-pct-bar';
+        const barFill = document.createElement('span');
+        barFill.style.width = `${Math.min(Math.abs(Number(fila.porcentaje) || 0), 100)}%`;
+        barFill.style.background = fila.tipo === 'costo' ? fila.color : '';
+        bar.appendChild(barFill);
+        const pctText = document.createElement('span');
+        pctText.textContent = erPct(fila.porcentaje);
+        pctWrap.append(bar, pctText);
+        tdPct.appendChild(pctWrap);
+        tr.append(tdConcepto, tdMonto, tdPct);
+        return tr;
+    }));
+}
+
+function erRenderCharts() {
+    if (typeof Chart === 'undefined' || !erReport) return;
+    erCharts.waterfall?.destroy();
+    erCharts.dist?.destroy();
+    erCharts.waterfall = erCharts.dist = null;
+    const colors = cbChartColors();
+    const css = getComputedStyle(document.documentElement);
+    const navy = document.documentElement.getAttribute('data-theme') === 'dark' ? '#8FA9E6' : '#1F2D4F';
+    const green = '#15803D', red = '#DC2626';
+    const compacto = document.getElementById('er-chart-waterfall').parentElement.clientWidth < 620;
+
+    // Cascada
+    const pasos = erReport.cascada;
+    const colorPaso = p => p.tipo === 'subtotal' ? (p.hasta < 0 ? red : navy)
+        : p.tipo === 'resultado' ? (p.hasta < 0 ? red : green) : p.color;
+    erCharts.waterfall = new Chart(document.getElementById('er-chart-waterfall'), {
+        type: 'bar',
+        data: {
+            labels: pasos.map(p => compacto ? p.etiqueta.split(' ') : p.etiqueta),
+            datasets: [{
+                data: pasos.map(p => [p.desde, p.hasta]),
+                backgroundColor: pasos.map(colorPaso),
+                borderRadius: 6, borderSkipped: false, maxBarThickness: 74,
+                datalabels: {
+                    // Chart.js normaliza las barras flotantes: 'end' es siempre el borde superior.
+                    anchor: 'end', align: 'end',
+                    offset: 2, clamp: true,
+                    color: colors.text, font: { size: compacto ? 9 : 11, weight: '700' },
+                    formatter: (value, ctx) => {
+                        const p = pasos[ctx.dataIndex];
+                        const texto = ccCompactMoney(p.monto);
+                        return p.tipo === 'costo' ? '−' + texto : texto;
+                    }
+                }
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            layout: { padding: { top: 26 } },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        title: items => pasos[items[0].dataIndex].etiqueta,
+                        label: item => {
+                            const p = pasos[item.dataIndex];
+                            const fila = erReport.filas.find(f => f.clave === p.clave);
+                            return `${p.tipo === 'costo' ? '− ' : ''}${erMoney(p.monto)} (${erPct(fila?.porcentaje)} de ventas)`;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: { grid: { display: false }, ticks: { color: colors.text, font: { size: compacto ? 9 : 11 }, maxRotation: 0, autoSkip: false } },
+                y: { beginAtZero: true, grid: { color: colors.grid }, ticks: { color: colors.text, callback: v => ccCompactMoney(v) } }
+            }
+        }
+    });
+
+    // Distribución de cada sol vendido
+    const dist = erReport.distribucion;
+    const colorDist = d => d.clave === 'utilidad_neta' ? green : d.color;
+    const neta = erReport.kpis.utilidadNeta;
+    const centro = document.getElementById('er-dist-center');
+    centro.replaceChildren();
+    const centroValor = document.createElement('strong');
+    centroValor.textContent = `S/ ${(Math.abs(neta.porcentaje) / 100).toFixed(2)}`;
+    const centroTexto = document.createElement('span');
+    centroTexto.textContent = erReport.perdida ? 'de pérdida por cada sol' : 'de utilidad por cada sol';
+    centro.classList.toggle('is-loss', erReport.perdida);
+    centro.append(centroValor, centroTexto);
+    document.getElementById('er-dist-sub').textContent = erReport.perdida
+        ? 'Los costos y gastos superan a las ventas netas'
+        : 'Distribución de las ventas netas entre costos, gastos y utilidad';
+    erCharts.dist = new Chart(document.getElementById('er-chart-dist'), {
+        type: 'doughnut',
+        data: {
+            labels: dist.map(d => d.etiqueta),
+            datasets: [{
+                data: dist.map(d => Math.max(Number(d.porcentaje) || 0, 0)),
+                backgroundColor: dist.map(colorDist),
+                borderColor: css.getPropertyValue('--card-bg').trim() || '#fff', borderWidth: 3, hoverOffset: 6,
+                datalabels: {
+                    display: ctx => ctx.dataset.data[ctx.dataIndex] >= 6,
+                    color: '#ffffff', font: { size: 11, weight: '700' },
+                    formatter: value => `${Number(value).toFixed(1)}%`
+                }
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false, cutout: '64%',
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: item => `${dist[item.dataIndex].etiqueta}: ${erPct(dist[item.dataIndex].porcentaje)} · ${erMoney(dist[item.dataIndex].monto)}` } }
+            }
+        }
+    });
+    const legend = document.getElementById('er-dist-legend');
+    legend.replaceChildren(...dist.map(d => {
+        const li = document.createElement('li');
+        const dot = document.createElement('span');
+        dot.className = 'er-legend-dot';
+        dot.style.background = colorDist(d);
+        const name = document.createElement('span');
+        name.className = 'er-legend-name';
+        name.textContent = d.etiqueta;
+        const value = document.createElement('strong');
+        value.textContent = erPct(d.porcentaje);
+        li.append(dot, name, value);
+        return li;
+    }));
+}
+
+async function erExportar(formato, btn) {
+    if (!erAplicados) { alert('Genere primero el estado de resultados.'); return; }
+    const formatoValido = formato === 'pdf' ? 'pdf' : 'excel';
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Generando ${formatoValido === 'pdf' ? 'PDF' : 'Excel'}...`;
+    try {
+        const response = await fetch(`/api/reports/estado-resultados/export/${formatoValido}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(erAplicados)
+        });
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.message || 'No se pudo generar el archivo');
+        }
+        const blob = await response.blob();
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        const match = (response.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)"?/i);
+        link.download = match?.[1] || `Estado_Resultados.${formatoValido === 'pdf' ? 'pdf' : 'xlsx'}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(link.href);
+    } catch (error) {
+        console.error('Error exportando estado de resultados:', error);
         alert(error.message || 'Error al exportar');
     } finally {
         btn.disabled = false;

@@ -2814,6 +2814,101 @@ async function exportarVentasMesas(req, res, formato) {
 app.post('/api/reports/ventas-mesas/export/excel', isAuthenticated, (req, res) => exportarVentasMesas(req, res, 'excel'));
 app.post('/api/reports/ventas-mesas/export/pdf', isAuthenticated, (req, res) => exportarVentasMesas(req, res, 'pdf'));
 
+// =========== ESTADOS RESULTADOS: ESTADO RESULTADOS RESTAURANTE ===========
+// sp_Estado_Resultados escribe en tablas globales (t_estadoResultados, Estado_Resultados,
+// R_Estado_Resultado) sin clave de sesión. Por eso se ejecuta dentro de una transacción con
+// un applock exclusivo, se lee el resumen y se hace ROLLBACK: la web obtiene el resultado sin
+// dejar cambios en las tablas que usa el ERP ni mezclar datos entre usuarios concurrentes.
+const estadoResultados = require('./lib/estado-resultados-report');
+
+async function ejecutarEstadoResultados(f) {
+    const pool = await getConnection();
+    if (!pool) throw new Error('No se pudo conectar a la base de datos');
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+    try {
+        const lock = await new sql.Request(transaction).query(`DECLARE @r int;
+            EXEC @r = sp_getapplock @Resource = 'sp_Estado_Resultados', @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction', @LockTimeout = 10000;
+            SELECT @r AS resultado`);
+        if (Number(lock.recordset[0]?.resultado) < 0) {
+            const error = new Error('El reporte está siendo generado por otro usuario. Intente nuevamente en unos segundos.');
+            error.status = 503; throw error;
+        }
+        await new sql.Request(transaction)
+            .input('empresa', sql.Int, f.empresa).input('mes', sql.Int, f.mes).input('anio', sql.Int, f.anio)
+            .execute('sp_Estado_Resultados');
+        const result = await new sql.Request(transaction)
+            .query('SELECT codigo, Descripcion, Monto, Porcentaje FROM R_Estado_Resultado');
+        return result.recordset;
+    } catch (e) {
+        if (e.number === 8134) {
+            const error = new Error('No hay ventas registradas en el período seleccionado.');
+            error.status = 422; throw error;
+        }
+        throw e;
+    } finally {
+        try { await transaction.rollback(); } catch (rollbackError) { console.error('Rollback estado de resultados:', rollbackError.message); }
+    }
+}
+
+function erAutorizar(req, res) {
+    if (!tienePermiso(req, 'estados_resultados')) { res.status(403).json({ message: 'Sin permisos' }); return null; }
+    const { empresa } = req.body || {};
+    if (!empresa) { res.status(400).json({ message: 'Seleccione una empresa' }); return null; }
+    return exigirEmpresa(req, res, empresa, 'tabla200_numero');
+}
+
+function erError(res, error, contexto) {
+    if (!error.status) console.error(contexto, error);
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'Error generando el estado de resultados' });
+}
+
+async function obtenerEstadoResultados(req, empresa, generadoPor) {
+    const f = estadoResultados.validarFiltros(req.body);
+    const rows = await ejecutarEstadoResultados(f);
+    return estadoResultados.buildResumen(rows, {
+        empresa: empresa.nombre_visible || empresa.nombre_ventas, empresaId: f.empresa, mes: f.mes, anio: f.anio, generadoPor
+    });
+}
+
+app.post('/api/reports/estado-resultados', isAuthenticated, async (req, res) => {
+    const empresa = erAutorizar(req, res);
+    if (!empresa) return;
+    try {
+        const report = await obtenerEstadoResultados(req, empresa);
+        delete report.generadoPor;
+        res.json(report);
+    } catch (e) {
+        erError(res, e, 'Error en estado de resultados:');
+    }
+});
+
+async function exportarEstadoResultados(req, res, formato) {
+    const empresa = erAutorizar(req, res);
+    if (!empresa) return;
+    try {
+        const user = usuarioActual(req);
+        const report = await obtenerEstadoResultados(req, empresa, user.nombre || user.usuario);
+        const charts = await estadoResultados.createCharts(report);
+        const isExcel = formato === 'excel';
+        const buffer = isExcel
+            ? await estadoResultados.createExcelBuffer(report, charts)
+            : await estadoResultados.createPdfBuffer(report, charts);
+        res.setHeader('Content-Type', isExcel
+            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            : 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${estadoResultados.reportFilename(report, isExcel ? 'xlsx' : 'pdf')}"`);
+        res.setHeader('Content-Length', buffer.length);
+        res.send(Buffer.from(buffer));
+    } catch (e) {
+        erError(res, e, `Error exportando estado de resultados a ${formato}:`);
+    }
+}
+
+app.post('/api/reports/estado-resultados/export/excel', isAuthenticated, (req, res) => exportarEstadoResultados(req, res, 'excel'));
+app.post('/api/reports/estado-resultados/export/pdf', isAuthenticated, (req, res) => exportarEstadoResultados(req, res, 'pdf'));
+
 // =========== REPORTE: COMPARATIVO BANCO VS EFECTIVO ===========
 const CBC_MAX_DIAS = 366;
 const CBC_TIPO_DOC = `CASE

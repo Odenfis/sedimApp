@@ -108,6 +108,7 @@ en la carpeta `public/`.
 | `sp_aud_CorrigeCarga` | Auditoría: corrección de carga |
 | `sp_aud_NumFactura` | Auditoría: subida a la nube (validación de numeración por empresa/turno) |
 | `sp_Ventas_estadistica` | Reporte: estadística de ventas por tipo de cobro (empresa, turno, fecha) |
+| `sp_Estado_Resultados` | Estado de resultados mensual (`@empresa` = `tabla200_numero`, `@mes`, `@anio`); llena `t_estadoResultados`, `Estado_Resultados` y `R_Estado_Resultado` (resumen). La web lo ejecuta en transacción con `sp_getapplock` + ROLLBACK |
 
 ---
 
@@ -134,6 +135,7 @@ en la carpeta `public/`.
 | **Configurador de Actualizaciones (Admin)** | `GET/POST /api/admin/config-actualizaciones`, generación dinámica del .bat en `/api/herramientas/actualizar-erp` | ✅ Implementado |
 | **Reportes — Estadística de Venta** | `GET /api/reports/ventas-estadistica`, `GET /api/reports/ventas-estadistica/rango`, `POST /api/reports/ventas-estadistica/export/excel`, `POST /api/reports/ventas-estadistica/export/pdf` | ✅ Implementado con alcance por empresa |
 | **Reportes — Ventas por Tipo de Mesa** | `POST /api/reports/ventas-mesas`, `/detalle`, `/export/excel`, `/export/pdf` | ✅ Implementado con alcance por empresa |
+| **Estados Resultados — Estado Resultados Restaurante** | `POST /api/reports/estado-resultados`, `/export/excel`, `/export/pdf` | ✅ v1 (Resumen de resultados); permiso `estados_resultados` + alcance por empresa |
 
 ---
 
@@ -1100,6 +1102,71 @@ en la carpeta `public/`.
 
 ---
 
+**30/11/2026** — Nuevo módulo "Estados Resultados" › "Estado Resultados Restaurante" (v1: Resumen)
+
+- **Ubicación**: grupo Control, debajo de Reportes, con el submenú "Estados Resultados" y la
+  opción "Estado Resultados Restaurante".
+- **Permiso**: es un permiso nuevo, `estados_resultados` (`data-module`). Primero hay que
+  ejecutar `sql/setup_estados_resultados.sql`, que es re-ejecutable y lo asigna al Administrador.
+  Las empresas se validan con `exigirEmpresa(..., 'tabla200_numero')`.
+- **Fuente**: `sp_Estado_Resultados @empresa, @mes, @anio` → `R_Estado_Resultado`.
+  - Hallazgos al leer la BD (solo lectura):
+    - el SP escribe en tablas globales, sin clave de sesión;
+    - si el mes no tiene ventas, falla con división por cero (error 8134);
+    - la tabla no tiene columna de orden.
+  - Por eso el backend hace lo siguiente:
+    - ejecuta el SP dentro de una transacción con `sp_getapplock` exclusivo (`Transaction`, 10 s);
+    - lee el resumen y hace **ROLLBACK**, de modo que la web no deja cambios en las tablas que usa el ERP
+      ni mezcla datos entre usuarios simultáneos;
+    - responde 422 cuando el mes no tiene ventas y 503 cuando el lock está ocupado.
+  - El SP no se modificó.
+- **Reglas** (en `lib/estado-resultados-report.js`):
+  - El orden del estado financiero es fijo: se identifica cada fila por código y, en los
+    subtotales, por descripción.
+  - Las filas desconocidas se agregan al final, los montos nulos se toman como 0 y se valida
+    el filtro de mes y año (no se aceptan meses futuros).
+  - Los códigos no se muestran, pero viajan en el JSON y quedan en una columna oculta del Excel.
+- **Vista**:
+  - Filtros de empresa, mes y año. Por defecto se muestra el último mes cerrado.
+  - Hero con la campana de servicio, el título, la empresa, el período y la moneda, junto
+    con un badge del margen neto.
+  - 4 KPIs con icono y mini barra.
+  - Tarjeta "Resumen de resultados", con:
+    - icono y signo + / − / = en cada concepto;
+    - `%` con barra proporcional;
+    - subtotales resaltados;
+    - Utilidad Neta en una banda verde, que pasa a roja si hay pérdida.
+  - Dona "¿A dónde va cada S/ 1 vendido?" y cascada "De las ventas a la utilidad neta".
+  - Estados de carga, sin ventas, sin acceso y ocupado.
+  - Funciona en tema claro y oscuro.
+- **Exportación**:
+  - **Excel**: resumen con formato de marca, `%` con su símbolo, código oculto y las 2 gráficas.
+  - **PDF**: A4 vertical en una sola página, con encabezado y cloche vectorial, KPIs, tabla y
+    las 2 gráficas.
+  - Ambos usan los mismos valores del SP; no se recalculan porcentajes.
+- **Verificación**:
+  - `npm test`: 57/57, incluidas 6 pruebas nuevas.
+  - `node --check` y `git diff --check` sin errores.
+  - HTTP con token simulado:
+    - sin permiso → 403;
+    - empresa no asignada → 403;
+    - mes inválido o futuro → 400;
+    - mes sin ventas → 422.
+  - Dos peticiones simultáneas (Cocineria y Mar Picante, 10/2026) devolvieron cada una sus
+    propios datos, iguales a la ejecución directa del SP. `R_Estado_Resultado` quedó intacta
+    tras todas las pruebas.
+  - Excel y PDF generados.
+  - Chrome con emulación CDP a 1440, 1024 (oscuro) y 390 px (ambos temas): sin desbordamiento
+    horizontal ni errores de consola.
+- **Pendiente**: agregar el detalle por cuentas, los indicadores y la clasificación de cuentas
+  de la referencia cuando las otras tablas estén mejor estructuradas.
+- Archivos: `lib/estado-resultados-report.js` (nuevo), `test/estado-resultados-report.test.js`
+  (nuevo), `sql/setup_estados_resultados.sql` (nuevo), `server.js`, `public/dashboard.html`,
+  `public/script.js`, `public/style.css`, `updates/progress.md`.
+- Estado: ✅ implementación y validación local con datos reales / ⏳ ejecutar el script SQL y conformidad del usuario
+
+---
+
 ## 7. Próximos pasos
 
 1. Ejecutar `sql/setup_roles_empresa.sql` en Azure SQL y conservar su salida como evidencia de migración.
@@ -1111,6 +1178,8 @@ en la carpeta `public/`.
 6. Completar una prueba HTTP autenticada de Comparativo Banco para confirmar el 403
    desde el endpoint con una empresa no asignada; la resolución y el rechazo ya cuentan
    con cobertura automatizada, y los datos/exportaciones fueron contrastados en Azure SQL.
+7. Ejecutar `sql/setup_estados_resultados.sql` en Azure SQL, volver a iniciar sesión y asignar el
+   permiso `estados_resultados` a otros roles si corresponde.
 
 _(en blanco)_
 
@@ -1123,7 +1192,7 @@ _(en blanco)_
   a Azure SQL; el backend lee de BD vía `/api/structure`.
 - La autenticación usa sesiones en memoria (no persistidas): reiniciar el servidor
   cierra todas las sesiones; considerar `connect-session-store` para producción.
-- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco y Ventas por Tipo de Mesa; aún no
+- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa y Estado de Resultados; aún no
   hay cobertura general del resto del sistema ni linter configurado.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

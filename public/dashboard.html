@@ -193,6 +193,21 @@
                         </li>
                     </ul>
                         </li>
+                        <li class="has-submenu" data-module="estados_resultados">
+                            <button class="submenu-toggle" type="button" onclick="toggleSubmenu(this)"
+                                title="Estados Resultados" aria-expanded="false">
+                        <div class="submenu-label">
+                            <i class="fas fa-scale-balanced"></i> <span>Estados Resultados</span>
+                        </div>
+                        <i class="fas fa-chevron-down arrow-icon"></i>
+                            </button>
+                    <ul class="submenu">
+                        <li onclick="showView('estado-resultados-restaurante')" data-module="estados_resultados"
+                            title="Estado Resultados Restaurante">
+                            <i class="fas fa-utensils"></i> <span>Estado Resultados Restaurante</span>
+                        </li>
+                    </ul>
+                        </li>
                     </ul>
                 </section>
             </div>
@@ -1313,6 +1328,61 @@
                         </div>
                     </div>
                 </section>
+            </div>
+
+            <!-- ESTADOS RESULTADOS: ESTADO RESULTADOS RESTAURANTE -->
+            <div id="view-estado-resultados-restaurante" class="view-section er-view" style="display:none;">
+                <header><h1><i class="fas fa-scale-balanced"></i> Estado Resultados Restaurante</h1></header>
+                <div class="report-top-bar cb-top-bar er-top-bar">
+                    <div class="cb-filter-grid er-filter-grid">
+                        <div class="filter-mini"><label for="er-empresa">EMPRESA</label><select id="er-empresa"></select></div>
+                        <div class="filter-mini"><label for="er-mes">MES</label><select id="er-mes"></select></div>
+                        <div class="filter-mini"><label for="er-anio">AÑO</label><select id="er-anio"></select></div>
+                    </div>
+                    <div class="cb-actions er-actions">
+                        <button class="btn-save" id="er-btn-generar" type="button" onclick="erGenerar()"><i class="fas fa-play"></i> Generar</button>
+                        <button class="btn-save cb-excel" id="er-btn-excel" type="button" onclick="erExportar('excel', this)" disabled><i class="fas fa-file-excel"></i> Excel</button>
+                        <button class="btn-save cb-pdf" id="er-btn-pdf" type="button" onclick="erExportar('pdf', this)" disabled><i class="fas fa-file-pdf"></i> PDF</button>
+                    </div>
+                </div>
+
+                <section class="er-hero" aria-labelledby="er-hero-title">
+                    <div class="er-hero-icon" aria-hidden="true"><i class="fas fa-bell-concierge"></i></div>
+                    <div class="er-hero-text">
+                        <h2 id="er-hero-title">Estado de Resultados – Restaurante</h2>
+                        <p class="er-hero-company" id="er-hero-empresa">Seleccione una empresa</p>
+                        <p class="er-hero-meta"><span><i class="far fa-calendar" aria-hidden="true"></i> Período: <strong id="er-hero-periodo">—</strong></span><span class="er-hero-sep" aria-hidden="true">|</span><span><i class="fas fa-coins" aria-hidden="true"></i> Moneda: <strong>Soles (S/)</strong></span></p>
+                    </div>
+                    <div class="er-hero-badge" id="er-hero-badge" hidden></div>
+                </section>
+
+                <div class="er-status" id="er-status" role="status" hidden></div>
+
+                <div id="er-content" hidden>
+                    <div class="er-kpi-grid" id="er-kpis"></div>
+
+                    <div class="er-main-grid">
+                        <section class="er-card er-summary-card" aria-labelledby="er-summary-title">
+                            <div class="er-card-head"><h3 id="er-summary-title"><i class="fas fa-list-check" aria-hidden="true"></i> Resumen de resultados</h3><small>Importes del período y su peso sobre las ventas netas</small></div>
+                            <div class="er-table-wrap">
+                                <table class="er-table">
+                                    <thead><tr><th scope="col">Concepto</th><th scope="col">Importe (S/)</th><th scope="col">% sobre ventas</th></tr></thead>
+                                    <tbody id="er-table-body"></tbody>
+                                </table>
+                            </div>
+                        </section>
+                        <section class="er-card er-dist-card" aria-labelledby="er-dist-title">
+                            <div class="er-card-head"><h3 id="er-dist-title"><i class="fas fa-chart-pie" aria-hidden="true"></i> ¿A dónde va cada S/ 1 vendido?</h3><small id="er-dist-sub">Distribución de las ventas netas</small></div>
+                            <div class="er-dist-stage"><canvas id="er-chart-dist" aria-label="Distribución de cada sol vendido"></canvas><div class="er-dist-center" id="er-dist-center" aria-hidden="true"></div></div>
+                            <ul class="er-legend" id="er-dist-legend"></ul>
+                        </section>
+                    </div>
+
+                    <section class="er-card er-waterfall-card" aria-labelledby="er-waterfall-title">
+                        <div class="er-card-head"><h3 id="er-waterfall-title"><i class="fas fa-stairs" aria-hidden="true"></i> De las ventas a la utilidad neta</h3><small>Las barras de color descuentan del resultado anterior; las oscuras son subtotales</small></div>
+                        <div class="er-waterfall-stage"><canvas id="er-chart-waterfall" aria-label="Cascada del estado de resultados"></canvas></div>
+                    </section>
+                </div>
             </div>
     </div>
 
