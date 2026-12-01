@@ -4231,25 +4231,33 @@ function erRenderCharts() {
     const css = getComputedStyle(document.documentElement);
     const navy = document.documentElement.getAttribute('data-theme') === 'dark' ? '#8FA9E6' : '#1F2D4F';
     const green = '#15803D', red = '#DC2626';
-    const compacto = document.getElementById('er-chart-waterfall').parentElement.clientWidth < 620;
+    const stage = document.getElementById('er-chart-waterfall').parentElement;
+    // En pantallas angostas la cascada se dibuja horizontal: una fila por concepto,
+    // para que las etiquetas de valor no se monten entre barras vecinas.
+    const horizontal = stage.clientWidth < 620;
+    stage.classList.toggle('is-horizontal', horizontal);
 
     // Cascada
     const pasos = erReport.cascada;
     const colorPaso = p => p.tipo === 'subtotal' ? (p.hasta < 0 ? red : navy)
         : p.tipo === 'resultado' ? (p.hasta < 0 ? red : green) : p.color;
+    const ejeValores = { beginAtZero: true, grace: horizontal ? '5%' : 0, grid: { color: colors.grid }, ticks: { color: colors.text, font: { size: horizontal ? 10 : 12 }, maxTicksLimit: horizontal ? 4 : 11, maxRotation: horizontal ? 0 : 50, callback: v => ccCompactMoney(v) } };
+    const ejeCategorias = { grid: { display: false }, ticks: { color: colors.text, font: { size: 11 }, maxRotation: 0, autoSkip: false } };
     erCharts.waterfall = new Chart(document.getElementById('er-chart-waterfall'), {
         type: 'bar',
         data: {
-            labels: pasos.map(p => compacto ? p.etiqueta.split(' ') : p.etiqueta),
+            // En celulares muy angostos los conceptos largos pasan a dos líneas.
+            labels: pasos.map(p => horizontal && stage.clientWidth < 300 ? p.etiqueta.split(' ') : p.etiqueta),
             datasets: [{
                 data: pasos.map(p => [p.desde, p.hasta]),
                 backgroundColor: pasos.map(colorPaso),
-                borderRadius: 6, borderSkipped: false, maxBarThickness: 74,
+                borderRadius: 6, borderSkipped: false, maxBarThickness: horizontal ? 28 : 74,
                 datalabels: {
-                    // Chart.js normaliza las barras flotantes: 'end' es siempre el borde superior.
+                    // Chart.js normaliza las barras flotantes: 'end' es siempre el borde superior
+                    // (o el derecho, en horizontal).
                     anchor: 'end', align: 'end',
-                    offset: 2, clamp: true,
-                    color: colors.text, font: { size: compacto ? 9 : 11, weight: '700' },
+                    offset: horizontal ? 4 : 2, clamp: true, clip: false,
+                    color: colors.text, font: { size: 11, weight: '700' },
                     formatter: (value, ctx) => {
                         const p = pasos[ctx.dataIndex];
                         const texto = ccCompactMoney(p.monto);
@@ -4260,7 +4268,8 @@ function erRenderCharts() {
         },
         options: {
             responsive: true, maintainAspectRatio: false, animation: false,
-            layout: { padding: { top: 26 } },
+            indexAxis: horizontal ? 'y' : 'x',
+            layout: { padding: horizontal ? { right: 66 } : { top: 26 } },
             plugins: {
                 legend: { display: false },
                 tooltip: {
@@ -4274,10 +4283,7 @@ function erRenderCharts() {
                     }
                 }
             },
-            scales: {
-                x: { grid: { display: false }, ticks: { color: colors.text, font: { size: compacto ? 9 : 11 }, maxRotation: 0, autoSkip: false } },
-                y: { beginAtZero: true, grid: { color: colors.grid }, ticks: { color: colors.text, callback: v => ccCompactMoney(v) } }
-            }
+            scales: horizontal ? { x: ejeValores, y: ejeCategorias } : { x: ejeCategorias, y: ejeValores }
         }
     });
 

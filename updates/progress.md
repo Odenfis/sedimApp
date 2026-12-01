@@ -1167,6 +1167,41 @@ en la carpeta `public/`.
 
 ---
 
+**01/12/2026** — Estado Resultados Restaurante: cascada legible en celular (ajuste visual)
+
+- **Problema** (reportado en producción desde un iPhone): en la cascada "De las ventas a la utilidad
+  neta", las 8 barras verticales quedaban de unos 40 px de ancho, mientras que las etiquetas de
+  valor (`S/ 329.9 k`) miden unos 55 px. Por eso se montaban entre barras vecinas
+  ("S/ 329.9 kS/ 87.3 k") y los nombres del eje se pegaban ("operativosoperativa").
+- **Solución**: cuando el contenedor mide menos de 620 px (el mismo umbral `compacto` de antes),
+  la cascada se dibuja **horizontal** (`indexAxis: 'y'`):
+  - cada concepto ocupa su propia fila, con el nombre completo a la izquierda y el valor a la
+    derecha de su barra;
+  - se mantiene la lectura de cascada: cada barra flotante parte del subtotal anterior;
+  - el área de dibujo tiene un margen derecho de 66 px para que el valor de la barra más larga
+    no se corte;
+  - el eje de montos usa como máximo 4 marcas, sin rotación;
+  - por debajo de 300 px de contenedor (pantallas de 320 px), los nombres pasan a dos líneas.
+  - Clase nueva `.er-waterfall-stage.is-horizontal` (360 px de alto). Al girar el celular o
+    redimensionar, el re-render existente cambia de modo automáticamente.
+- **Sin cambios**: escritorio y tablet (≥ 620 px) se ven idénticos píxel a píxel; los datos, el
+  backend y el PNG de Excel/PDF (`lib/estado-resultados-report.js`) no se tocaron.
+- **Verificación**:
+  - `npm test`: 57/57.
+  - `node --check` y `git diff --check` sin errores.
+  - Chrome headless con emulación CDP, ejecutando el código real de `erRenderCharts` con datos del
+    caso reportado:
+    - 320, 360, 390, 430 y 600 px: ninguna etiqueta se superpone ni se corta y no hay
+      desbordamiento horizontal;
+    - 390 px en tema oscuro y con un mes en pérdida (barras rojas con valores negativos);
+    - 1024 y 1440 px idénticos al original;
+    - el paso de 390 a 1024 px y de vuelta re-renderiza correctamente;
+    - sin errores de consola.
+- Archivos: `public/script.js`, `public/style.css`, `updates/progress.md`.
+- Estado: ✅ implementación y validación local / ⏳ desplegar y conformidad del usuario en su celular
+
+---
+
 ## 7. Próximos pasos
 
 1. Ejecutar `sql/setup_roles_empresa.sql` en Azure SQL y conservar su salida como evidencia de migración.
