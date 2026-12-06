@@ -3169,3 +3169,11 @@ form label {
     .er-concept-icon { width: 26px; height: 26px; font-size: .72rem; }
     .er-pct-cell > span:last-child { min-width: 58px; }
 }
+
+/* ===== Recetas: etiqueta de tipo de insumo (Tablas n_codtabla = 10) ===== */
+.rec-tipo-badge { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:999px; border:1px solid transparent; font-size:.7rem; font-weight:700; line-height:1.4; white-space:nowrap; vertical-align:middle; }
+.rec-tipo-1 { background:#d1fae5; color:#065f46; border-color:#a7e3c9; }
+.rec-tipo-2 { background:#fef3c7; color:#92400e; border-color:#f3d98b; }
+.rec-tipo-otro { background:var(--table-header-bg); color:var(--text-secondary); border-color:var(--border-color); }
+[data-theme="dark"] .rec-tipo-1 { background:#193b31; color:#a8dfc4; border-color:#35604e; }
+[data-theme="dark"] .rec-tipo-2 { background:#3c321f; color:#edcf91; border-color:#695534; }

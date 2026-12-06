@@ -1202,6 +1202,28 @@ en la carpeta `public/`.
 
 ---
 
+**05/12/2026** — Gestión de Recetas: insumos Tipo 1 y Tipo 2 con etiqueta de tipo
+
+- **Pedido**: el buscador de insumos solo traía productos `Tipo = 1`. Ahora también incluye
+  `Tipo = 2`. Según `Tablas` (`n_codtabla = 10`): 1 = Insumo, 2 = Insumo - Producto.
+- **Backend** (`server.js`):
+  - `GET /api/recetas/insumos/buscar` filtra `P.Tipo IN (1, 2)` y devuelve `Tipo` y `TipoNombre`
+    (`LEFT JOIN Tablas TT ON TT.n_codtabla = 10`). El filtro por empresa (02 → 02%/07%), `TOP 20`
+    y el orden no cambian.
+  - `GET /api/recetas/:codProd` también devuelve `Tipo` y `TipoNombre`.
+  - `POST /api/recetas` y la tabla `Recetas` **sin cambios**.
+- **Frontend**:
+  - Etiqueta tipo pill (`badgeTipoInsumo`) junto al nombre, en las sugerencias y en la tabla de la
+    receta: verde = Insumo, ámbar = Insumo - Producto, gris para otros tipos de recetas antiguas.
+    Incluye variante para tema oscuro.
+  - No se agregó ninguna columna, así que la tabla en celular no cambia.
+  - Nombres y códigos se escapan con `escapeHtmlCfg`.
+  - El label del buscador pasa a decir "Buscar Insumo / Insumo - Producto".
+- Archivos: `server.js`, `public/script.js`, `public/dashboard.html`, `public/style.css`.
+- Estado: ✅ implementación / ⏳ validar con datos reales y desplegar
+
+---
+
 ## 7. Próximos pasos
 
 1. Ejecutar `sql/setup_roles_empresa.sql` en Azure SQL y conservar su salida como evidencia de migración.

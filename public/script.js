@@ -1586,7 +1586,9 @@ async function cargarRecetaActual() {
                 nombreInsumo: row.InsumoNombre,
                 unimed: row.unimed,
                 nombreUnidad: row.UnidadNombre,
-                cantidad: row.Cantidad
+                cantidad: row.Cantidad,
+                tipo: row.Tipo,
+                tipoNombre: row.TipoNombre
             });
         });
 
@@ -1594,8 +1596,17 @@ async function cargarRecetaActual() {
     } catch (e) { console.error(e); alert('Error al cargar receta existente'); }
 }
 
-// 3. Buscar Insumo (Tipo 1)
-// 3. Buscar Insumo (Tipo 1) - CON FILTRO EMPRESA
+// Etiqueta visual del tipo de insumo (Tablas n_codtabla = 10: 1 Insumo, 2 Insumo - Producto)
+function badgeTipoInsumo(tipo, tipoNombre) {
+    const t = parseInt(tipo, 10);
+    if (!t) return '';
+    const fallback = { 1: 'Insumo', 2: 'Insumo - Producto' };
+    const texto = tipoNombre || fallback[t] || `Tipo ${t}`;
+    const clase = (t === 1 || t === 2) ? `rec-tipo-${t}` : 'rec-tipo-otro';
+    return `<span class="rec-tipo-badge ${clase}">${escapeHtmlCfg(texto)}</span>`;
+}
+
+// 3. Buscar Insumo (Tipo 1 y 2) - CON FILTRO EMPRESA
 async function buscarInsumoReceta(texto) {
     const box = document.getElementById('rec-ins-suggestions');
     // Obtenemos la empresa seleccionada arriba
@@ -1616,7 +1627,7 @@ async function buscarInsumoReceta(texto) {
                 data.forEach(ins => {
                     const div = document.createElement('div');
                     div.className = 'suggestion-item';
-                    div.innerText = `${ins.CodPro} - ${ins.Nombre}`; // Muestro el código para que verifiques
+                    div.innerHTML = `${escapeHtmlCfg(ins.CodPro)} - ${escapeHtmlCfg(ins.Nombre)}${badgeTipoInsumo(ins.Tipo, ins.TipoNombre)}`; // Muestro el código y el tipo
                     div.onclick = () => seleccionarInsumoReceta(ins);
                     box.appendChild(div);
                 });
@@ -1630,6 +1641,8 @@ function seleccionarInsumoReceta(ins) {
     document.getElementById('rec-ins-id').value = ins.CodPro;
     document.getElementById('rec-ins-unimed-id').value = ins.Unimed;
     document.getElementById('rec-ins-unimed-name').value = ins.UnidadNombre || 'UND';
+    document.getElementById('rec-ins-tipo').value = ins.Tipo ?? '';
+    document.getElementById('rec-ins-tipo-nombre').value = ins.TipoNombre || '';
     document.getElementById('rec-ins-suggestions').style.display = 'none';
     document.getElementById('rec-ins-cant').focus();
 }
@@ -1641,6 +1654,8 @@ function agregarInsumoALista() {
     const unidId = document.getElementById('rec-ins-unimed-id').value;
     const unidName = document.getElementById('rec-ins-unimed-name').value;
     const cant = parseFloat(document.getElementById('rec-ins-cant').value);
+    const tipo = parseInt(document.getElementById('rec-ins-tipo').value, 10) || null;
+    const tipoNombre = document.getElementById('rec-ins-tipo-nombre').value;
 
     if (!id || !cant || cant <= 0) {
         alert("Seleccione un insumo y una cantidad válida");
@@ -1659,7 +1674,9 @@ function agregarInsumoALista() {
             nombreInsumo: nombre,
             unimed: parseInt(unidId),
             nombreUnidad: unidName,
-            cantidad: cant
+            cantidad: cant,
+            tipo,
+            tipoNombre
         });
     }
 
@@ -1668,6 +1685,8 @@ function agregarInsumoALista() {
     // Limpiar inputs detalle
     document.getElementById('rec-ins-search').value = '';
     document.getElementById('rec-ins-id').value = '';
+    document.getElementById('rec-ins-tipo').value = '';
+    document.getElementById('rec-ins-tipo-nombre').value = '';
     document.getElementById('rec-ins-unimed-name').value = '';
     document.getElementById('rec-ins-cant').value = '';
 }
@@ -1687,9 +1706,9 @@ function renderTablaReceta() {
         recetaItems.forEach((item, index) => {
             const tr = document.createElement('tr');
             tr.innerHTML = `
-                <td>${item.codInsumo}</td>
-                <td>${item.nombreInsumo}</td>
-                <td>${item.nombreUnidad}</td>
+                <td>${escapeHtmlCfg(item.codInsumo)}</td>
+                <td>${escapeHtmlCfg(item.nombreInsumo)}${badgeTipoInsumo(item.tipo, item.tipoNombre)}</td>
+                <td>${escapeHtmlCfg(item.nombreUnidad)}</td>
                 <td>${item.cantidad.toFixed(2)}</td>
                 <td>
                     <button class="btn-delete btn-sm" onclick="eliminarInsumoReceta(${index})">

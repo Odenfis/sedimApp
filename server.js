@@ -2060,9 +2060,8 @@ app.get('/api/recetas/productos/buscar', isAuthenticated, checkRecetas, async (r
     }
 });
 
-// 2. Buscar Insumos (Solo Tipo 1 - Para los ingredientes)
-// Nota: Traemos la Unidad de Medida directamente aquí
-// 2. Buscar Insumos (Solo Tipo 1) - CON FILTRO DE EMPRESA ESPECIAL
+// 2. Buscar Insumos (Tipo 1 = Insumo, Tipo 2 = Insumo - Producto; ver Tablas n_codtabla = 10)
+// Nota: Traemos la Unidad de Medida y el nombre del Tipo directamente aquí - CON FILTRO DE EMPRESA ESPECIAL
 app.get('/api/recetas/insumos/buscar', isAuthenticated, checkRecetas, async (req, res) => {
     const { q, empresa } = req.query; // Recibimos empresa
     if (!exigirEmpresa(req, res, empresa, 'codigo_producto')) return;
@@ -2071,10 +2070,12 @@ app.get('/api/recetas/insumos/buscar', isAuthenticated, checkRecetas, async (req
         const request = pool.request();
 
         let query = `
-            SELECT TOP 20 P.CodPro, P.Nombre, P.Unimed, T.c_describe as UnidadNombre
+            SELECT TOP 20 P.CodPro, P.Nombre, P.Unimed, T.c_describe as UnidadNombre,
+                   P.Tipo, TT.c_describe as TipoNombre
             FROM Productos P
             LEFT JOIN Tablas T ON T.n_codtabla = 536 AND T.n_numero = P.Unimed
-            WHERE P.Eliminado = 0 AND P.Tipo = 1
+            LEFT JOIN Tablas TT ON TT.n_codtabla = 10 AND TT.n_numero = P.Tipo
+            WHERE P.Eliminado = 0 AND P.Tipo IN (1, 2)
         `;
 
         // LÓGICA DE FILTRADO POR EMPRESA
@@ -2109,10 +2110,12 @@ app.get('/api/recetas/:codProd', isAuthenticated, checkRecetas, async (req, res)
         const pool = await getConnection();
         // Join para traer nombre del insumo y nombre de la unidad
         const query = `
-            SELECT R.CodInsumo, P.Nombre as InsumoNombre, R.Cantidad, R.unimed, T.c_describe as UnidadNombre
+            SELECT R.CodInsumo, P.Nombre as InsumoNombre, R.Cantidad, R.unimed, T.c_describe as UnidadNombre,
+                   P.Tipo, TT.c_describe as TipoNombre
             FROM Recetas R
             INNER JOIN Productos P ON P.CodPro = R.CodInsumo
             LEFT JOIN Tablas T ON T.n_codtabla = 536 AND T.n_numero = R.unimed
+            LEFT JOIN Tablas TT ON TT.n_codtabla = 10 AND TT.n_numero = P.Tipo
             WHERE R.codProd = @cod
         `;
         const result = await pool.request().input('cod', sql.Char(10), codProd).query(query);

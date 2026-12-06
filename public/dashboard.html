@@ -864,11 +864,13 @@
 
                         <div style="flex: 2; position: relative; min-width: 250px;">
                             <label style="font-size: 0.8rem; font-weight: bold; color: var(--text-secondary);">Buscar
-                                Insumo (Tipo 1)</label>
+                                Insumo / Insumo - Producto</label>
                             <input type="text" id="rec-ins-search" placeholder="Escribe para buscar insumo..."
                                 onkeyup="buscarInsumoReceta(this.value)" autocomplete="off" style="width: 100%;">
                             <input type="hidden" id="rec-ins-id">
                             <input type="hidden" id="rec-ins-unimed-id">
+                            <input type="hidden" id="rec-ins-tipo">
+                            <input type="hidden" id="rec-ins-tipo-nombre">
                             <div id="rec-ins-suggestions" class="suggestions-box"></div>
                         </div>
 
