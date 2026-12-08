@@ -52,6 +52,7 @@
 .cb-kpi span,.cb-kpi small { display:block; color:var(--text-secondary); }
 .cb-kpi span { font-size:.73rem; font-weight:800; letter-spacing:.06em; }
 .cb-kpi strong { display:block; font-size:1.55rem; margin:7px 0 3px; font-variant-numeric:tabular-nums; }
+.cb-kpi-total { border-top-color:#d97706; }
 .cb-kpi-bank { border-top-color:#10b981; }.cb-kpi-difference { border-top-color:#dc2626; }.cb-kpi-coverage { border-top-color:#8b5cf6; }
 .cb-status-summary { display:flex; flex-wrap:wrap; gap:9px; margin:0 0 16px; }
 .cb-status { border-radius:999px; padding:7px 12px; font-size:.84rem; font-weight:600; }
@@ -160,6 +161,21 @@
 #modal-comparativo-banco .cb-detail-mobile td:nth-child(4),#modal-comparativo-banco .cb-detail-mobile td:nth-child(5),#modal-comparativo-banco .cb-detail-mobile .empty-state-message { grid-column:1 / -1; }
 @container (max-width:380px) { #modal-comparativo-banco .cb-detail-summary { grid-template-columns:minmax(0,1fr); } }
 body.cb-modal-open { overflow:hidden; }
+/* Comparativo Banco: 5 KPIs. Se adapta al ancho real del contenedor (no del viewport):
+   ancho → 5 en fila; tablet/medio → 3 montos arriba + 2 indicadores abajo; angosto → 1 columna. */
+.cb-kpi-wrap { container-type:inline-size; margin-bottom:12px; }
+.cb-kpi-grid.cb-kpi-grid--five { grid-template-columns:minmax(0,1fr); margin-bottom:0; }
+@container (min-width:560px) {
+    .cb-kpi-grid.cb-kpi-grid--five { grid-template-columns:repeat(6,minmax(0,1fr)); }
+    .cb-kpi-grid--five > .cb-kpi { grid-column:span 2; }
+    .cb-kpi-grid--five > .cb-kpi:nth-child(n+4) { grid-column:span 3; }
+    .cb-kpi-grid--five .cb-kpi strong { font-size:1.35rem; }
+}
+@container (min-width:1250px) {
+    .cb-kpi-grid.cb-kpi-grid--five { grid-template-columns:repeat(5,minmax(0,1fr)); }
+    .cb-kpi-grid--five > .cb-kpi, .cb-kpi-grid--five > .cb-kpi:nth-child(n+4) { grid-column:auto; }
+    .cb-kpi-grid--five .cb-kpi strong { font-size:1.55rem; }
+}
 @media (max-width:1100px) { .cb-top-bar { align-items:stretch; flex-direction:column; }.cb-filter-grid { grid-template-columns:repeat(2,minmax(150px,1fr)); }.cb-kpi-grid { grid-template-columns:repeat(2,1fr); } }
 @media (max-width:760px) {
     .cb-filter-grid,.cb-kpi-grid,.cb-chart-grid { grid-template-columns:1fr; }.cb-actions button { flex:1; }.cb-chart-fixed { height:300px; }.cb-kpi strong { font-size:1.3rem; }
@@ -3026,6 +3042,38 @@ form label {
     .vm-detail-table td.empty-state-message::before { content:none; }
 }
 @media (max-width:480px) { .vm-detail { padding:12px; } .vm-chips { padding:12px; } }
+
+/* Ventas por Tipo de Mesa: pestañas y "Análisis por horas" */
+.vm-tabs { display:flex; gap:6px; margin:0 0 16px; border-bottom:1px solid var(--border-color); overflow-x:auto; scrollbar-width:thin; }
+.vm-tab { flex:0 0 auto; display:inline-flex; align-items:center; gap:8px; min-height:42px; padding:8px 16px; border:0; border-bottom:3px solid transparent; background:transparent; color:var(--text-secondary); font-weight:700; font-size:.9rem; cursor:pointer; margin-bottom:-1px; }
+.vm-tab:hover { color:var(--text-color); }
+.vm-tab.active { color:var(--brand-navy); border-bottom-color:var(--brand-navy); }
+[data-theme="dark"] .vm-tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+.vm-tab:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:6px 6px 0 0; }
+[role="tabpanel"][hidden] { display:none; }
+.vm-horas-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px 20px; padding:14px 18px; margin-bottom:12px; border-radius:14px; }
+.vm-horas-controls { display:grid; grid-template-columns:repeat(3,minmax(130px,170px)); gap:12px; }
+.vm-horas-note { flex:1 1 320px; margin:0; color:var(--text-secondary); font-size:.82rem; line-height:1.4; }
+.vm-horas-note i { color:var(--accent); margin-right:4px; }
+.vm-horas-stage { height:340px; }
+.vm-heatmap-card { padding:16px 18px; margin-bottom:16px; border-radius:14px; }
+.vm-heatmap-wrap { overflow:auto; max-height:560px; border:1px solid var(--border-color); border-radius:10px; }
+.vm-heatmap { border-collapse:separate; border-spacing:0; font-size:.76rem; font-variant-numeric:tabular-nums; min-width:100%; }
+.vm-heatmap th,.vm-heatmap td { padding:5px 6px; text-align:center; border-right:1px solid var(--border-color); border-bottom:1px solid var(--border-color); white-space:nowrap; min-width:34px; }
+.vm-heatmap thead th { position:sticky; top:0; z-index:2; background:var(--table-header-bg); color:var(--text-secondary); font-weight:700; }
+.vm-heatmap tbody th { position:sticky; left:0; z-index:1; background:var(--card-bg); text-align:left; font-weight:700; min-width:78px; }
+.vm-heatmap thead th:first-child { left:0; z-index:3; text-align:left; }
+.vm-heatmap td.vm-heat-empty { background:transparent; }
+.vm-heatmap td.vm-heat-total { font-weight:700; background:var(--table-header-bg); }
+.vm-heatmap td.empty-state-message { text-align:center; padding:18px; }
+@media (max-width:768px) {
+    .vm-horas-toolbar { padding:12px; }
+    .vm-horas-controls { grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; }
+    .vm-horas-stage { height:280px; }
+    .vm-heatmap-card { padding:12px; }
+    .vm-heatmap-wrap { max-height:440px; }
+}
+@media (max-width:420px) { .vm-horas-controls { grid-template-columns:1fr 1fr; } .vm-horas-controls .filter-mini:first-child { grid-column:1 / -1; } }
 
 /* ==========================================
    ESTADOS RESULTADOS — ESTADO RESULTADOS RESTAURANTE

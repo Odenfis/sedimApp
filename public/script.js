@@ -3127,6 +3127,10 @@ function updateComparativoBanco(data) {
     document.getElementById('cb-cobertura').textContent = cbPercent(kpis.cobertura);
     document.getElementById('cb-reg-efectivo').textContent = `${kpis.registrosEfectivo} movimientos`;
     document.getElementById('cb-reg-banco').textContent = `${kpis.registrosBanco} movimientos`;
+    const montoTotal = kpis.montoTotal ?? (Number(kpis.montoEfectivo || 0) + Number(kpis.montoBanco || 0));
+    const registrosTotal = kpis.registrosTotal ?? (Number(kpis.registrosEfectivo || 0) + Number(kpis.registrosBanco || 0));
+    document.getElementById('cb-total-general').textContent = fmtMoneda(montoTotal);
+    document.getElementById('cb-reg-total').textContent = `Efectivo + banco · ${registrosTotal} mov.`;
     document.getElementById('cb-count-ambos').textContent = kpis.estados.AMBOS;
     document.getElementById('cb-count-solo-banco').textContent = kpis.estados.SOLO_BANCO;
     document.getElementById('cb-count-solo-efectivo').textContent = kpis.estados.SOLO_EFECTIVO;
@@ -3438,7 +3442,7 @@ let vmReport = null;
 let vmAppliedFilters = null;
 let vmSeleccion = 'todos';
 let vmReportSequence = 0;
-const vmCharts = { columns: null, evolution: null, mesas: null };
+const vmCharts = { columns: null, evolution: null, mesas: null, horasActivas: null, horasUltima: null };
 const vmDetalle = { data: null, filtrados: [], pagina: 0, mesa: null, sequence: 0, controller: null };
 
 function vmTurnoLabel(empresa, turno) {
@@ -3495,7 +3499,14 @@ async function inicializarVentasMesas() {
         document.getElementById('vm-fecha-inicio').value = cbDateValue(new Date(today.getFullYear(), today.getMonth(), 1));
         document.getElementById('vm-fecha-fin').value = cbDateValue(today);
         vmRenderChips();
-        new MutationObserver(() => { if (vmReport) { vmRenderCharts(); vmRenderMesasChart(); } })
+        document.querySelector('.vm-tabs').addEventListener('keydown', event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const destino = event.key === 'Home' ? 'resumen' : event.key === 'End' ? 'horas' : (vmTab === 'resumen' ? 'horas' : 'resumen');
+            vmCambiarTab(destino);
+            document.getElementById('vm-tab-btn-' + destino).focus();
+        });
+        new MutationObserver(() => { if (vmReport) { vmRenderCharts(); vmRenderMesasChart(); } if (vmTab === 'horas') vmRenderHorasCharts(); })
             .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     }
     vmActualizarTurnos();
@@ -3543,6 +3554,7 @@ async function cargarVentasMesas() {
         vmRenderChips();
         vmRenderCharts();
         vmRenderTabla();
+        vmHoras.stale = true;
         vmSeleccionar(vmSeleccion, { scroll: false });
     } catch (error) {
         if (sequence !== vmReportSequence) return;
@@ -3786,6 +3798,8 @@ function vmSeleccionar(clave, { scroll = false } = {}) {
     document.getElementById('vm-detalle-buscar').value = '';
     vmRenderMesasChart();
     vmCargarDetalle(null);
+    if (vmTab === 'horas') { vmCargarHoras(); return; }
+    vmHoras.stale = true;
     if (scroll) document.getElementById('vm-detalle').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -3948,7 +3962,7 @@ async function exportarVentasMesas(formato, btn) {
     try {
         const response = await fetch(`/api/reports/ventas-mesas/export/${formatoValido}`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...filtros, grupo: vmSeleccion })
+            body: JSON.stringify({ ...filtros, grupo: vmSeleccion, ...(vmTab === 'horas' || vmHoras.data ? vmHorasParametros() : {}) })
         });
         if (!response.ok) {
             const error = await response.json().catch(() => ({}));
@@ -3970,6 +3984,214 @@ async function exportarVentasMesas(formato, btn) {
         btn.disabled = false;
         btn.innerHTML = original;
     }
+}
+
+// ---------- Análisis por horas ----------
+// Ticket_c.Fecha = hora de apertura de la mesa. Las métricas se calculan en el servidor
+// (lib/ventas-mesas-horas.js); aquí solo se muestran.
+let vmTab = 'resumen';
+const vmHoras = { data: null, stale: true, sequence: 0, controller: null };
+const VM_HORAS_ORDEN = [...Array(24).keys()].map(i => (i + 5) % 24); // 05 … 04 (día operativo)
+
+function vmHoraTexto(h) { return `${String(h).padStart(2, '0')}:00`; }
+
+function vmInitHorasSelects() {
+    const desde = document.getElementById('vm-horas-desde');
+    const hasta = document.getElementById('vm-horas-hasta');
+    if (desde.options.length) return;
+    desde.innerHTML = VM_HORAS_ORDEN.map(h => `<option value="${h}">${vmHoraTexto(h)}</option>`).join('');
+    hasta.innerHTML = [...VM_HORAS_ORDEN.slice(1), 5].map(h => `<option value="${h}">${h === 5 ? '05:00 (fin)' : vmHoraTexto(h)}</option>`).join('');
+    desde.value = '5';
+    hasta.value = '5';
+}
+
+function vmCambiarTab(tab) {
+    vmTab = tab === 'horas' ? 'horas' : 'resumen';
+    ['resumen', 'horas'].forEach(name => {
+        const activo = name === vmTab;
+        const btn = document.getElementById('vm-tab-btn-' + name);
+        btn.classList.toggle('active', activo);
+        btn.setAttribute('aria-selected', String(activo));
+        btn.tabIndex = activo ? 0 : -1;
+        document.getElementById('vm-tab-' + name).hidden = !activo;
+    });
+    if (vmTab === 'horas') {
+        vmInitHorasSelects();
+        if (vmHoras.stale || !vmHoras.data) vmCargarHoras();
+        else vmRenderHoras();
+    } else if (vmReport) {
+        vmRenderCharts();
+        vmRenderMesasChart();
+    }
+}
+
+function vmHorasParametros() {
+    return {
+        franja: Number(document.getElementById('vm-horas-franja').value),
+        horaDesde: Number(document.getElementById('vm-horas-desde').value || 5),
+        horaHasta: Number(document.getElementById('vm-horas-hasta').value || 5)
+    };
+}
+
+function vmHorasStatus(text = '') {
+    const status = document.getElementById('vm-horas-status');
+    status.textContent = text;
+    status.hidden = !text;
+}
+
+async function vmCargarHoras() {
+    if (!vmAppliedFilters) return;
+    vmInitHorasSelects();
+    const p = vmHorasParametros();
+    const op = h => (h - 5 + 24) % 24;
+    if ((op(p.horaHasta) || 24) <= op(p.horaDesde)) {
+        vmHorasStatus('La hora "hasta" debe ser posterior a la hora "desde" (el día operativo va de 05:00 a 04:59).');
+        return;
+    }
+    vmHoras.controller?.abort();
+    vmHoras.controller = new AbortController();
+    const sequence = ++vmHoras.sequence;
+    vmHorasStatus('Calculando aperturas por franja…');
+    try {
+        const response = await fetch('/api/reports/ventas-mesas/horas', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...vmAppliedFilters, grupo: vmSeleccion, ...p }),
+            signal: vmHoras.controller.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'No se pudo calcular el análisis por horas.');
+        if (sequence !== vmHoras.sequence) return;
+        vmHoras.data = data;
+        vmHoras.stale = false;
+        vmHorasStatus('');
+        vmRenderHoras();
+    } catch (error) {
+        if (sequence !== vmHoras.sequence || error.name === 'AbortError') return;
+        vmHorasStatus(error.message || 'No se pudo calcular el análisis por horas.');
+    }
+}
+
+function vmHorasChartMessage(name, text = '') {
+    const message = document.getElementById('vm-message-' + name);
+    message.textContent = text;
+    message.hidden = !text;
+    document.getElementById('vm-chart-' + name).style.visibility = text ? 'hidden' : 'visible';
+}
+
+function vmRenderHoras() {
+    const h = vmHoras.data;
+    if (!h || vmTab !== 'horas') return;
+    const r = h.resumen;
+    const f = h.filtros;
+    document.getElementById('vm-horas-contexto').textContent = `${f.seleccionEtiqueta} · ${vmTurnoLabel(f.empresa, f.turno)} · ${f.fechaInicio} al ${f.fechaFin} · ${f.rangoEtiqueta}. ${h.nota}${Number(f.turno) === 0 ? ' Con «Ambos turnos» la última apertura se calcula por turno, pero las gráficas suman los dos: elija un turno para leer cada uno por separado.' : ''}`;
+    document.getElementById('vm-h-kpi-mesas').textContent = r.mesasPeriodo.toLocaleString('es-PE');
+    document.getElementById('vm-h-kpi-mesas-sub').textContent = r.dias ? `${r.mesasPorDia.toLocaleString('es-PE', { maximumFractionDigits: 1 })} por día · ${r.dias} días` : 'Sin aperturas';
+    document.getElementById('vm-h-kpi-pico').textContent = r.pico ? `${r.pico.inicio}–${r.pico.fin}` : '—';
+    document.getElementById('vm-h-kpi-pico-sub').textContent = r.pico ? `${r.pico.mesas.toLocaleString('es-PE', { maximumFractionDigits: 1 })} mesas con apertura (prom.)` : 'Sin aperturas';
+    document.getElementById('vm-h-kpi-mitad').textContent = r.mitadSinReabrir ? `desde ${r.mitadSinReabrir.hora}` : '—';
+    document.getElementById('vm-h-kpi-ultima').textContent = r.ultimaAperturaProm || '—';
+    document.getElementById('vm-h-kpi-ultima-sub').textContent = `${r.mesaTurnos.toLocaleString('es-PE')} mesa-turnos`;
+    vmRenderHorasCharts();
+    vmRenderHeatmap();
+}
+
+function vmRenderHorasCharts() {
+    if (typeof Chart === 'undefined' || !vmHoras.data) return;
+    vmCharts.horasActivas?.destroy();
+    vmCharts.horasUltima?.destroy();
+    vmCharts.horasActivas = vmCharts.horasUltima = null;
+    const franjas = vmHoras.data.franjas;
+    const sinDatos = franjas.length ? '' : 'Sin aperturas para los filtros seleccionados.';
+    vmHorasChartMessage('horas-activas', sinDatos);
+    vmHorasChartMessage('horas-ultima', sinDatos);
+    if (!franjas.length) return;
+    const colors = cbChartColors();
+    const oscuro = document.documentElement.getAttribute('data-theme') === 'dark';
+    const labels = franjas.map(fr => fr.inicio);
+    const ticksX = { color: colors.text, maxRotation: 0, autoSkip: true, maxTicksLimit: 12 };
+    const comun = { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false } };
+    vmCharts.horasActivas = new Chart(document.getElementById('vm-chart-horas-activas'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { label: 'Con apertura', data: franjas.map(fr => fr.mesasConApertura), backgroundColor: '#2F5FC4', stack: 'mesas', borderRadius: 3, datalabels: { display: false } },
+                { label: 'Sin apertura', data: franjas.map(fr => fr.mesasSinApertura), backgroundColor: oscuro ? '#475569' : '#cbd5e1', stack: 'mesas', borderRadius: 3, datalabels: { display: false } }
+            ]
+        },
+        options: {
+            ...comun,
+            plugins: {
+                datalabels: { display: false },
+                legend: { position: 'bottom', labels: { color: colors.text, usePointStyle: true, boxWidth: 10 } },
+                tooltip: {
+                    callbacks: {
+                        title: items => `${franjas[items[0].dataIndex].inicio}–${franjas[items[0].dataIndex].fin}`,
+                        label: context => `${context.dataset.label}: ${Number(context.raw).toLocaleString('es-PE', { maximumFractionDigits: 1 })} mesas`,
+                        footer: items => {
+                            const fr = franjas[items[0].dataIndex];
+                            return [`% sin apertura: ${vmPercent(fr.pctSinApertura)}`, `Aperturas: ${fr.aperturas.toLocaleString('es-PE')}`, `Total: ${fmtMoneda(fr.total)}`];
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: { stacked: true, grid: { display: false }, ticks: ticksX },
+                y: { stacked: true, beginAtZero: true, grid: { color: colors.grid }, ticks: { color: colors.text, maxTicksLimit: 6 }, title: { display: true, text: 'Mesas', color: colors.text } }
+            }
+        }
+    });
+    vmCharts.horasUltima = new Chart(document.getElementById('vm-chart-horas-ultima'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                { type: 'line', label: '% acumulado', data: franjas.map(fr => Math.round(fr.pctAcumulado * 1000) / 10), borderColor: '#dc2626', backgroundColor: '#dc2626', pointRadius: 2, tension: 0.25, yAxisID: 'y1', datalabels: { display: false } },
+                { label: 'Última apertura de la mesa', data: franjas.map(fr => fr.ultimasAperturas), backgroundColor: '#f59e0b', borderRadius: 3, yAxisID: 'y', datalabels: { display: false } }
+            ]
+        },
+        options: {
+            ...comun,
+            plugins: {
+                datalabels: { display: false },
+                legend: { position: 'bottom', labels: { color: colors.text, usePointStyle: true, boxWidth: 10 } },
+                tooltip: {
+                    callbacks: {
+                        title: items => `${franjas[items[0].dataIndex].inicio}–${franjas[items[0].dataIndex].fin}`,
+                        label: context => context.dataset.yAxisID === 'y1'
+                            ? `Ya no reabrieron: ${context.raw}% de las mesas`
+                            : `${context.raw} mesas hicieron aquí su última apertura`
+                    }
+                }
+            },
+            scales: {
+                x: { grid: { display: false }, ticks: ticksX },
+                y: { beginAtZero: true, grid: { color: colors.grid }, ticks: { color: colors.text, maxTicksLimit: 6, precision: 0 }, title: { display: true, text: 'Mesas', color: colors.text } },
+                y1: { position: 'right', min: 0, max: 100, grid: { display: false }, ticks: { color: colors.text, maxTicksLimit: 5, callback: value => value + '%' } }
+            }
+        }
+    });
+}
+
+function vmRenderHeatmap() {
+    const h = vmHoras.data;
+    const table = document.getElementById('vm-heatmap');
+    if (!h.mesas.length) {
+        table.querySelector('thead').innerHTML = '';
+        table.querySelector('tbody').innerHTML = '<tr><td class="empty-state-message">Sin aperturas para los filtros seleccionados.</td></tr>';
+        return;
+    }
+    table.querySelector('thead').innerHTML = `<tr><th scope="col">Mesa</th>${h.franjas.map(fr => `<th scope="col">${fr.inicio}</th>`).join('')}<th scope="col">Total</th><th scope="col">Últ. apertura prom.</th></tr>`;
+    const max = h.maxCelda || 1;
+    table.querySelector('tbody').innerHTML = h.mesas.map(m => {
+        const nombre = m.mesa === 'S/N' ? 'S/N' : `Mesa ${m.mesa}`;
+        const celdas = m.celdas.map((v, i) => {
+            if (!v) return `<td class="vm-heat-empty" title="${escapeHtmlCfg(nombre)} · ${h.franjas[i].inicio}–${h.franjas[i].fin} · sin aperturas"></td>`;
+            const t = v / max;
+            return `<td style="background:rgba(47,95,196,${(0.15 + 0.85 * t).toFixed(2)});color:${t > 0.55 ? '#fff' : 'inherit'}" title="${escapeHtmlCfg(nombre)} · ${h.franjas[i].inicio}–${h.franjas[i].fin} · ${v} aperturas">${v}</td>`;
+        }).join('');
+        return `<tr><th scope="row">${escapeHtmlCfg(nombre)}</th>${celdas}<td class="vm-heat-total">${m.tickets.toLocaleString('es-PE')}</td><td class="vm-heat-total">${escapeHtmlCfg(m.ultimaAperturaProm || '—')}</td></tr>`;
+    }).join('');
 }
 
 // ==========================================

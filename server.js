@@ -2746,6 +2746,34 @@ async function obtenerTicketsVentasMesas(f, seleccion, mesa, limite) {
     };
 }
 
+// Análisis por horas: aperturas (Ticket_c.Fecha = hora de apertura de mesa) agrupadas por
+// mesa, mozo, turno, día operativo (corte 05:00) y media hora. Mismo conjunto de tickets que
+// el reporte principal; la clasificación, el rango horario y las métricas viven en
+// lib/ventas-mesas-horas.js.
+const ventasMesasHoras = require('./lib/ventas-mesas-horas');
+
+async function obtenerHorasVentasMesas(f, seleccion, filtrosHoras) {
+    const pool = await getConnection();
+    if (!pool) throw new Error('No se pudo conectar a la base de datos');
+    const request = pool.request();
+    const where = vmFiltroBase(request, f);
+    const result = await request
+        .input('inicio', sql.Date, f.inicio).input('fin', sql.Date, f.fin)
+        .input('corte', sql.Int, ventasMesasHoras.CORTE_MIN)
+        .query(`SELECT NroMesa AS mesa, Mozo AS mozo, Turno AS turno,
+                       CONVERT(char(10), DATEADD(minute, -@corte, Fecha), 23) AS diaOp,
+                       DATEPART(hour, Fecha) AS hora, DATEPART(minute, Fecha) / 30 AS media,
+                       COUNT(*) AS tickets, SUM(Total) AS total
+                FROM Ticket_c
+                WHERE ${where} AND Fecha >= @inicio AND Fecha < DATEADD(day, 1, @fin)
+                GROUP BY NroMesa, Mozo, Turno, CONVERT(char(10), DATEADD(minute, -@corte, Fecha), 23),
+                         DATEPART(hour, Fecha), DATEPART(minute, Fecha) / 30`);
+    return ventasMesasHoras.buildHorasReport({
+        filas: result.recordset, seleccion, filtrosHoras,
+        filtros: { empresa: f.empresa, turno: f.turno, fechaInicio: f.fechaInicio, fechaFin: f.fechaFin }
+    });
+}
+
 function vmMesaParam(value) {
     if (value === undefined || value === null || value === '') return null;
     const mesa = Number(value);
@@ -2790,6 +2818,18 @@ app.post('/api/reports/ventas-mesas/detalle', isAuthenticated, async (req, res) 
     }
 });
 
+app.post('/api/reports/ventas-mesas/horas', isAuthenticated, async (req, res) => {
+    if (!vmAutorizar(req, res)) return;
+    try {
+        const f = validarVentasFiltros(req.body);
+        const seleccion = ventasMesas.validarSeleccion(req.body.grupo);
+        const filtrosHoras = ventasMesasHoras.validarHorasFiltros(req.body);
+        res.json(await obtenerHorasVentasMesas(f, seleccion, filtrosHoras));
+    } catch (e) {
+        vmError(res, e, 'Error en análisis por horas de ventas por tipo de mesa:');
+    }
+});
+
 async function exportarVentasMesas(req, res, formato) {
     if (!vmAutorizar(req, res)) return;
     try {
@@ -2798,11 +2838,14 @@ async function exportarVentasMesas(req, res, formato) {
         const seleccion = ventasMesas.validarSeleccion(req.body.grupo);
         const isExcel = formato === 'excel';
         const limite = isExcel ? VM_MAX_TICKETS_EXPORT : ventasMesas.PDF_MAX_TICKETS;
+        const filtrosHoras = ventasMesasHoras.validarHorasFiltros(req.body);
         const detalle = await obtenerTicketsVentasMesas(f, seleccion, null, limite);
+        const horas = await obtenerHorasVentasMesas(f, seleccion, filtrosHoras);
         const charts = await ventasMesas.createCharts(report);
+        if (!isExcel) charts.horas = await ventasMesasHoras.createHorasChart(horas);
         const buffer = isExcel
-            ? await ventasMesas.createExcelBuffer(report, charts, detalle)
-            : await ventasMesas.createPdfBuffer(report, charts, detalle);
+            ? await ventasMesas.createExcelBuffer(report, charts, detalle, horas)
+            : await ventasMesas.createPdfBuffer(report, charts, detalle, horas);
         res.setHeader('Content-Type', isExcel
             ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             : 'application/pdf');

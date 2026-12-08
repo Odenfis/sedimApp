@@ -44,6 +44,8 @@ test('empareja por empresa y razón, conserva discrepancias y los tres estados',
     assert.deepEqual(report.kpis.estados, { AMBOS: 1, SOLO_BANCO: 1, SOLO_EFECTIVO: 1 });
     assert.equal(report.kpis.montoEfectivo, 180);
     assert.equal(report.kpis.montoBanco, 175);
+    assert.equal(report.kpis.montoTotal, 355);
+    assert.equal(report.kpis.registrosTotal, report.kpis.registrosEfectivo + report.kpis.registrosBanco);
 });
 
 test('estado y búsqueda también limitan KPIs y evolución', () => {

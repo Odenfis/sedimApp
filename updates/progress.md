@@ -134,7 +134,7 @@ en la carpeta `public/`.
 | **Actualizar Sistema ERP Nube (Herramientas)** | `GET /api/herramientas/actualizar-erp` | ✅ Implementado |
 | **Configurador de Actualizaciones (Admin)** | `GET/POST /api/admin/config-actualizaciones`, generación dinámica del .bat en `/api/herramientas/actualizar-erp` | ✅ Implementado |
 | **Reportes — Estadística de Venta** | `GET /api/reports/ventas-estadistica`, `GET /api/reports/ventas-estadistica/rango`, `POST /api/reports/ventas-estadistica/export/excel`, `POST /api/reports/ventas-estadistica/export/pdf` | ✅ Implementado con alcance por empresa |
-| **Reportes — Ventas por Tipo de Mesa** | `POST /api/reports/ventas-mesas`, `/detalle`, `/export/excel`, `/export/pdf` | ✅ Implementado con alcance por empresa |
+| **Reportes — Ventas por Tipo de Mesa** | `POST /api/reports/ventas-mesas`, `/detalle`, `/horas`, `/export/excel`, `/export/pdf` | ✅ Implementado con alcance por empresa; pestaña Análisis por horas |
 | **Estados Resultados — Estado Resultados Restaurante** | `POST /api/reports/estado-resultados`, `/export/excel`, `/export/pdf` | ✅ v1 (Resumen de resultados); permiso `estados_resultados` + alcance por empresa |
 
 ---
@@ -1224,6 +1224,75 @@ en la carpeta `public/`.
 
 ---
 
+**07/12/2026** — Comparativo Banco: tarjeta KPI "Total" (Efectivo + Banco)
+
+- **Pedido**: mostrar el total combinado justo después de la tarjeta Banco.
+- **Backend** (`lib/cargos-banco-comparativo-report.js`): `kpis.montoTotal` y `kpis.registrosTotal`
+  se calculan en el servidor, junto a los demás KPIs; diferencia y cobertura no cambian.
+- **Vista**: orden Efectivo → Banco → **Total** (borde ámbar, "Efectivo + banco · N mov.") →
+  Diferencia neta → Cobertura. La grilla usa container queries sobre `.cb-kpi-wrap`
+  (ancho real del contenido, con o sin sidebar):
+  - ≥ 1250 px: las 5 tarjetas en una fila;
+  - 560–1249 px (tablet/escritorio angosto): 3 montos arriba + 2 indicadores abajo, sin tarjeta huérfana;
+  - < 560 px (celular): 1 columna, igual que antes.
+  - Clase modificadora `cb-kpi-grid--five`: Ventas por Tipo de Mesa (que reutiliza `cb-kpi-grid`) no cambia.
+- **Exportación**: Excel (Resumen) y PDF (portada) muestran también la tarjeta TOTAL.
+- **Verificación**: `npm test` 57/57 (nueva aserción de `montoTotal`/`registrosTotal`),
+  `node --check` y `git diff --check` sin errores; render headless a 1600, 1100, 820 y 500 px sin desbordamiento.
+- Archivos: `lib/cargos-banco-comparativo-report.js`, `public/dashboard.html`, `public/script.js`,
+  `public/style.css`, `test/cargos-banco-comparativo-report.test.js`, `updates/progress.md`.
+- **Incidencia (07/12/2026)**: en una prueba la tarjeta mostró `S/ 0.00` porque el navegador usó un
+  `script.js` en caché junto al HTML nuevo; el código sí calcula el total. Solución: `dashboard.html` carga
+  `style.css?v=20261207` y `script.js?v=20261207`. **Al cambiar `script.js` o `style.css`, subir ese valor `v`**.
+  - Resuelto: tras reiniciar el servidor y recargar la página, el usuario confirmó que la tarjeta muestra
+    el total correcto (ejemplo de la captura: S/ 615,618.25 + S/ 275,102.35 = **S/ 890,720.60**, 5,010 mov.).
+- Estado: ✅ implementación y conformidad del usuario (07/12/2026) / ⏳ commit y despliegue
+
+---
+
+**07/12/2026** — Ventas por Tipo de Mesa: pestaña "Análisis por horas"
+
+- **Pedido del cliente**: saber cuántas mesas dejan de atender en el turno y a qué hora.
+- **Datos** (consulta de estructura y perfil de solo lectura en Azure SQL):
+  - `Ticket_c.Fecha` (smalldatetime) es el único campo de tiempo y guarda la hora (1 de 7,072
+    tickets de 11/2026 sin hora). El usuario confirmó que es la **hora de apertura de la mesa**.
+  - No hay hora de cierre: `Ticket_d` no tiene fecha y `Pagos_Tickets.Fecha` guarda solo el día.
+    Por eso no se calcula ocupación real ni tiempos muertos; todo se expresa como aperturas.
+  - El turno noche cruza la medianoche (Cocineria, Turno 1, aperturas entre las 00:00 y las 00:59).
+- **Reglas** (`lib/ventas-mesas-horas.js`, módulo nuevo):
+  - Día operativo con corte a las 05:00: las aperturas de 00:00 a 04:59 cuentan en la noche
+    anterior. El conjunto de tickets es el mismo que el del reporte principal.
+  - Universo (confirmado por el usuario): mesas con al menos un ticket en el día operativo,
+    dentro del tipo de mesa, turno y rango horario elegidos.
+  - Por franja (30 o 60 min): mesas con apertura y sin apertura (promedio por día), aperturas y total.
+  - Última apertura de cada mesa en su turno, por día: distribución por franja y % acumulado.
+  - KPIs: mesas con atención, hora pico, hora desde la cual el 50% ya no reabre y última apertura promedio.
+  - Mapa de calor mesa × franja con la última apertura promedio de cada mesa.
+- **Backend**: `POST /api/reports/ventas-mesas/horas` (permiso `reportes`, `exigirEmpresa`,
+  `validarVentasFiltros`, `grupo`, `franja`, `horaDesde`, `horaHasta`). La consulta agrupa por mesa,
+  mozo, turno, día operativo y media hora. Excel agrega la hoja "Por horas" (tabla y mapa de calor
+  coloreado); PDF agrega la página "Análisis por horas" (KPIs, gráfica y tabla).
+- **Vista**: pestañas "Resumen por tipo" / "Análisis por horas" (navegables con teclado); los chips
+  de agrupación aplican a ambas. Filtros de franja y de rango horario, 4 KPIs, gráfica apilada con/sin
+  apertura, gráfica de última apertura con % acumulado y mapa de calor con primera columna fija y
+  desplazamiento propio. Con "Ambos turnos" se advierte que las gráficas suman los dos turnos.
+- **Verificación**:
+  - `npm test`: 63/63 (6 pruebas nuevas en `test/ventas-mesas-horas.test.js`); `node --check` y `git diff --check` sin errores.
+  - Conciliación con Azure SQL (Cocineria, Atención normal, 11/2026): 2,049 aperturas y S/ 264,793.60,
+    iguales a la consulta directa. Turno 2: pico 13:00–14:00 (13.2 de 28.1 mesas) y el 50% ya no reabre
+    desde las 15:00. Turno 1: pico 20:00–21:00 y el 50% ya no reabre desde las 22:00.
+  - HTTP con token simulado de Supervisor: Abruzzo → 403; rango horario invertido o franja de 15 min → 400;
+    sin sesión → 401; Excel y PDF generados y revisados visualmente (60 y 30 min).
+  - Arnés con el CSS, el marcado y las funciones reales, con datos del endpoint: 1440, 820 (oscuro) y
+    500 px sin desbordamiento horizontal.
+- **Pendiente**: probar las pestañas dentro del dashboard con una sesión real (el arnés no incluye el
+  resto de la página) y obtener la conformidad del cliente.
+- Archivos: `lib/ventas-mesas-horas.js` (nuevo), `test/ventas-mesas-horas.test.js` (nuevo), `server.js`,
+  `lib/ventas-mesas-report.js`, `public/dashboard.html`, `public/script.js`, `public/style.css`, `updates/progress.md`.
+- Estado: ✅ implementación y validación con datos reales / ⏳ prueba en el dashboard con sesión real y conformidad del cliente
+
+---
+
 ## 7. Próximos pasos
 
 1. Ejecutar `sql/setup_roles_empresa.sql` en Azure SQL y conservar su salida como evidencia de migración.
@@ -1237,8 +1306,12 @@ en la carpeta `public/`.
    con cobertura automatizada, y los datos/exportaciones fueron contrastados en Azure SQL.
 7. Ejecutar `sql/setup_estados_resultados.sql` en Azure SQL, volver a iniciar sesión y asignar el
    permiso `estados_resultados` a otros roles si corresponde.
-
-_(en blanco)_
+8. Hacer commit de los cambios del 07/12/2026 (tarjeta Total y Análisis por horas) y desplegarlos.
+   El despliegue requiere reiniciar el servidor por el nuevo endpoint `/api/reports/ventas-mesas/horas`;
+   el parámetro `?v=20261207` evita que los navegadores usen el `script.js`/`style.css` anterior.
+9. Probar la pestaña "Análisis por horas" dentro del dashboard con una sesión real y revisar con el
+   cliente la lectura de los indicadores (por ejemplo, Cocineria: el 50% de las mesas de la mañana ya no
+   reabre desde las 15:00).
 
 ---
 
@@ -1249,7 +1322,9 @@ _(en blanco)_
   a Azure SQL; el backend lee de BD vía `/api/structure`.
 - La autenticación usa sesiones en memoria (no persistidas): reiniciar el servidor
   cierra todas las sesiones; considerar `connect-session-store` para producción.
-- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa y Estado de Resultados; aún no
+- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas) y Estado de Resultados; aún no
   hay cobertura general del resto del sistema ni linter configurado.
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, hoy `20261207`): al
+  modificar cualquiera de los dos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

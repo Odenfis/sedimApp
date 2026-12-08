@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=20261207">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
@@ -1200,11 +1200,14 @@
                     </div>
                 </div>
 
-                <div class="cb-kpi-grid">
-                    <article class="cb-kpi"><span>EFECTIVO</span><strong id="cb-total-efectivo">S/ 0.00</strong><small id="cb-reg-efectivo">0 movimientos</small></article>
-                    <article class="cb-kpi cb-kpi-bank"><span>BANCO</span><strong id="cb-total-banco">S/ 0.00</strong><small id="cb-reg-banco">0 movimientos</small></article>
-                    <article class="cb-kpi cb-kpi-difference"><span>DIFERENCIA NETA</span><strong id="cb-diferencia">S/ 0.00</strong><small>Banco menos efectivo</small></article>
-                    <article class="cb-kpi cb-kpi-coverage"><span>COBERTURA</span><strong id="cb-cobertura">0.0%</strong><small>Banco / efectivo</small></article>
+                <div class="cb-kpi-wrap">
+                    <div class="cb-kpi-grid cb-kpi-grid--five">
+                        <article class="cb-kpi"><span>EFECTIVO</span><strong id="cb-total-efectivo">S/ 0.00</strong><small id="cb-reg-efectivo">0 movimientos</small></article>
+                        <article class="cb-kpi cb-kpi-bank"><span>BANCO</span><strong id="cb-total-banco">S/ 0.00</strong><small id="cb-reg-banco">0 movimientos</small></article>
+                        <article class="cb-kpi cb-kpi-total"><span>TOTAL</span><strong id="cb-total-general">S/ 0.00</strong><small id="cb-reg-total">Efectivo + banco</small></article>
+                        <article class="cb-kpi cb-kpi-difference"><span>DIFERENCIA NETA</span><strong id="cb-diferencia">S/ 0.00</strong><small>Banco menos efectivo</small></article>
+                        <article class="cb-kpi cb-kpi-coverage"><span>COBERTURA</span><strong id="cb-cobertura">0.0%</strong><small>Banco / efectivo</small></article>
+                    </div>
                 </div>
                 <div class="cb-status-summary" aria-live="polite">
                     <span class="cb-status cb-status-both"><b id="cb-count-ambos">0</b> ambos lados</span>
@@ -1276,6 +1279,12 @@
                     <div id="vm-chips" class="vm-chip-list"></div>
                 </div>
 
+                <div class="vm-tabs" role="tablist" aria-label="Vistas del reporte">
+                    <button type="button" role="tab" id="vm-tab-btn-resumen" class="vm-tab active" aria-selected="true" aria-controls="vm-tab-resumen" onclick="vmCambiarTab('resumen')"><i class="fas fa-chart-column"></i> Resumen por tipo</button>
+                    <button type="button" role="tab" id="vm-tab-btn-horas" class="vm-tab" aria-selected="false" aria-controls="vm-tab-horas" tabindex="-1" onclick="vmCambiarTab('horas')"><i class="fas fa-clock"></i> Análisis por horas</button>
+                </div>
+
+                <div id="vm-tab-resumen" role="tabpanel" aria-labelledby="vm-tab-btn-resumen">
                 <div class="vm-chart-grid">
                     <section class="card-simple cb-chart-card">
                         <div class="cb-chart-heading"><div><h3>Comparativo por tipo de mesa</h3><small id="vm-columns-sub">Pulse una columna para ver sus tickets</small></div><label class="vm-compare-toggle vm-zoom-toggle" title="Quita Atención normal de la gráfica para ampliar la escala de los demás grupos"><input type="checkbox" id="vm-sin-normal" onchange="vmRenderCharts()"> <span>Sin Atención normal</span></label></div>
@@ -1330,6 +1339,46 @@
                         </div>
                     </div>
                 </section>
+                </div>
+
+                <div id="vm-tab-horas" role="tabpanel" aria-labelledby="vm-tab-btn-horas" hidden>
+                    <div class="card-simple vm-horas-toolbar">
+                        <div class="vm-horas-controls">
+                            <div class="filter-mini"><label for="vm-horas-franja">FRANJA</label>
+                                <select id="vm-horas-franja" onchange="vmCargarHoras()"><option value="60">Cada 60 min</option><option value="30">Cada 30 min</option></select>
+                            </div>
+                            <div class="filter-mini"><label for="vm-horas-desde">DESDE</label><select id="vm-horas-desde" onchange="vmCargarHoras()"></select></div>
+                            <div class="filter-mini"><label for="vm-horas-hasta">HASTA</label><select id="vm-horas-hasta" onchange="vmCargarHoras()"></select></div>
+                        </div>
+                        <p class="vm-horas-note"><i class="fas fa-circle-info"></i> <span id="vm-horas-contexto">Hora de apertura de mesa. Universo: mesas con al menos un ticket en el día. Las aperturas de 00:00 a 04:59 cuentan en la noche anterior.</span></p>
+                    </div>
+                    <div id="vm-horas-status" class="vm-detail-status" role="status" hidden></div>
+
+                    <div class="cb-kpi-grid vm-kpi-grid">
+                        <article class="cb-kpi"><span>MESAS CON ATENCIÓN</span><strong id="vm-h-kpi-mesas">—</strong><small id="vm-h-kpi-mesas-sub">&nbsp;</small></article>
+                        <article class="cb-kpi vm-kpi-tickets"><span>HORA PICO</span><strong id="vm-h-kpi-pico">—</strong><small id="vm-h-kpi-pico-sub">&nbsp;</small></article>
+                        <article class="cb-kpi vm-kpi-avg"><span>50% YA NO REABRE</span><strong id="vm-h-kpi-mitad">—</strong><small>Última apertura de la mesa en el turno</small></article>
+                        <article class="cb-kpi vm-kpi-leader"><span>ÚLTIMA APERTURA PROM.</span><strong id="vm-h-kpi-ultima">—</strong><small id="vm-h-kpi-ultima-sub">&nbsp;</small></article>
+                    </div>
+
+                    <div class="vm-chart-grid">
+                        <section class="card-simple cb-chart-card">
+                            <div class="cb-chart-heading"><div><h3>Mesas con y sin apertura por franja</h3><small>Promedio por día · la barra completa son las mesas con atención del día · «sin apertura» = no abrió un ticket nuevo en esa franja (puede seguir ocupada)</small></div></div>
+                            <div class="cb-chart-stage vm-horas-stage"><canvas id="vm-chart-horas-activas" aria-label="Mesas con y sin apertura por franja horaria"></canvas><p class="cb-chart-message" id="vm-message-horas-activas" role="status" hidden></p></div>
+                        </section>
+                        <section class="card-simple cb-chart-card">
+                            <div class="cb-chart-heading"><div><h3>¿A qué hora dejan de atender las mesas?</h3><small>Hora de la última apertura de cada mesa en su turno y % acumulado</small></div></div>
+                            <div class="cb-chart-stage vm-horas-stage"><canvas id="vm-chart-horas-ultima" aria-label="Distribución de la última apertura de las mesas"></canvas><p class="cb-chart-message" id="vm-message-horas-ultima" role="status" hidden></p></div>
+                        </section>
+                    </div>
+
+                    <section class="card-simple vm-heatmap-card">
+                        <div class="cb-chart-heading"><div><h3>Mapa de aperturas mesa × franja</h3><small>Tickets abiertos en el periodo. Una celda vacía es una franja en la que la mesa no abrió.</small></div></div>
+                        <div class="vm-heatmap-wrap" tabindex="0" aria-label="Mapa de aperturas por mesa y franja horaria">
+                            <table id="vm-heatmap" class="vm-heatmap"><thead></thead><tbody></tbody></table>
+                        </div>
+                    </section>
+                </div>
             </div>
 
             <!-- ESTADOS RESULTADOS: ESTADO RESULTADOS RESTAURANTE -->
@@ -1645,7 +1694,7 @@
         </div>
     </div>
 
-    <script src="script.js"></script>
+    <script src="script.js?v=20261207"></script>
 </body>
 
 </html>
