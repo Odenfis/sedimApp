@@ -4725,6 +4725,9 @@ async function inicializarIngresosEgresos() {
         document.addEventListener('keydown', iveTeclado);
         document.addEventListener('click', event => {
             const menu = document.getElementById('ive-menu');
+            // Un ítem que abre un submenú (Mover a…, Unir con…) ya fue retirado del DOM cuando el
+            // clic llega aquí: no es un clic "fuera", y cerrar ahora ocultaría el submenú recién abierto.
+            if (!event.target.isConnected) return;
             if (!menu.hidden && !menu.contains(event.target) && event.target !== IVE.menuAncla && !IVE.menuAncla?.contains(event.target)) iveCerrarMenu();
         });
     }

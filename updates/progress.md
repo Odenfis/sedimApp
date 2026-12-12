@@ -1411,6 +1411,13 @@ en la carpeta `public/`.
   - Prueba en el dashboard (Chrome headless): aceptar las 20 sugerencias → Guardar como (versión 1)
     → mover Gerardo → Guardar (versión 2) → marcar ★ predeterminado → eliminar, sin errores de consola.
   - Las filas de prueba (`__prueba_claude*`) se borraron físicamente al terminar: la tabla quedó vacía.
+- **Corrección (11/12/2026)**: en el menú `⋯` de un concepto, «Mover a otro grupo…», «Unir con otro
+  concepto…» y «Mover toda la categoría…» no hacían nada. El ítem pulsado se retiraba del DOM al abrir el
+  submenú, y el listener global de "clic fuera" lo tomaba como externo y cerraba el submenú en el mismo
+  clic. Ahora ese listener ignora los clics cuyo destino ya no está en el documento
+  (`event.target.isConnected`). `script.js?v=20261211b`.
+  - Verificado por el usuario en el dashboard (11/12/2026): el submenú de destinos se abre y el
+    concepto se mueve al grupo elegido.
 - **Pendiente**:
   - Probar la edición concurrente desde dos navegadores con sesiones reales.
   - Conformidad del cliente.
@@ -1420,7 +1427,7 @@ en la carpeta `public/`.
     `sql/setup_ingresos_egresos.sql`, `test/ingresos-egresos-agrupacion.test.js`,
     `test/ingresos-egresos-report.test.js`, `test/fixtures/t-balance-cocineria.json`;
   - modificados: `server.js`, `public/dashboard.html`, `public/script.js`, `public/style.css`
-    (`?v=20261211`), `updates/progress.md`.
+    (`style.css?v=20261211`, `script.js?v=20261211b` tras la corrección), `updates/progress.md`.
 - Estado: ✅ implementación, script SQL ejecutado y validación con datos reales / ⏳ despliegue y conformidad del cliente
 
 ---
