@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
-    <link rel="stylesheet" href="style.css?v=20261207">
+    <link rel="stylesheet" href="style.css?v=20261211">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
@@ -205,6 +205,10 @@
                         <li onclick="showView('estado-resultados-restaurante')" data-module="estados_resultados"
                             title="Estado Resultados Restaurante">
                             <i class="fas fa-utensils"></i> <span>Estado Resultados Restaurante</span>
+                        </li>
+                        <li onclick="showView('ingresos-egresos')" data-module="estados_resultados"
+                            title="Ingresos VS Egresos">
+                            <i class="fas fa-scale-unbalanced"></i> <span>Ingresos VS Egresos</span>
                         </li>
                     </ul>
                         </li>
@@ -1435,6 +1439,110 @@
                     </section>
                 </div>
             </div>
+
+            <div id="view-ingresos-egresos" class="view-section er-view ive-view" style="display:none;">
+                <header><h1><i class="fas fa-scale-unbalanced"></i> Ingresos VS Egresos</h1></header>
+                <div class="report-top-bar cb-top-bar er-top-bar ive-top-bar">
+                    <div class="cb-filter-grid ive-filter-grid">
+                        <div class="filter-mini"><label for="ive-empresa">EMPRESA</label><select id="ive-empresa"></select></div>
+                        <div class="filter-mini"><label for="ive-mes">MES</label><select id="ive-mes"></select></div>
+                        <div class="filter-mini"><label for="ive-anio">AÑO</label><select id="ive-anio"></select></div>
+                        <div class="filter-mini ive-agrupacion-filter"><label for="ive-agrupacion">AGRUPACIÓN</label><select id="ive-agrupacion" disabled><option value="automatica">Automática (Caja + Banco)</option></select></div>
+                    </div>
+                    <div class="cb-actions er-actions ive-actions">
+                        <button class="btn-save" id="ive-btn-generar" type="button" onclick="iveGenerar()"><i class="fas fa-play"></i> Generar</button>
+                        <button class="btn-save ive-btn-personalizar" id="ive-btn-personalizar" type="button" onclick="iveAbrirPanel()" disabled><i class="fas fa-wand-magic-sparkles"></i> Personalizar</button>
+                        <button class="btn-save cb-excel" id="ive-btn-excel" type="button" onclick="iveExportar('excel', this)" disabled><i class="fas fa-file-excel"></i> Excel</button>
+                        <button class="btn-save cb-pdf" id="ive-btn-pdf" type="button" onclick="iveExportar('pdf', this)" disabled><i class="fas fa-file-pdf"></i> PDF</button>
+                    </div>
+                </div>
+
+                <section class="er-hero ive-hero" aria-labelledby="ive-hero-title">
+                    <div class="er-hero-icon" aria-hidden="true"><i class="fas fa-scale-unbalanced"></i></div>
+                    <div class="er-hero-text">
+                        <h2 id="ive-hero-title">Ingresos VS Egresos</h2>
+                        <p class="er-hero-company" id="ive-hero-empresa">Seleccione una empresa</p>
+                        <p class="er-hero-meta"><span><i class="far fa-calendar" aria-hidden="true"></i> Período: <strong id="ive-hero-periodo">—</strong></span><span class="er-hero-sep" aria-hidden="true">|</span><span><i class="fas fa-coins" aria-hidden="true"></i> Moneda: <strong>Soles (S/)</strong></span><span class="er-hero-sep" aria-hidden="true">|</span><span><i class="fas fa-layer-group" aria-hidden="true"></i> Agrupación: <strong id="ive-hero-agrupacion">—</strong></span></p>
+                    </div>
+                    <div class="er-hero-badge" id="ive-hero-badge" hidden></div>
+                </section>
+
+                <div class="er-status" id="ive-status" role="status" hidden></div>
+
+                <div id="ive-content" hidden>
+                    <div class="ive-vs-wrap"><div class="ive-vs" id="ive-vs"></div></div>
+                    <div class="ive-avisos" id="ive-avisos" aria-live="polite"></div>
+
+                    <div class="ive-chart-grid">
+                        <section class="er-card" aria-labelledby="ive-balanza-title">
+                            <div class="er-card-head"><h3 id="ive-balanza-title"><i class="fas fa-scale-balanced" aria-hidden="true"></i> Balanza: Ingresos VS Egresos</h3><small>Cuánto entra y cuánto sale, por Caja (efectivo) y Banco</small></div>
+                            <div class="ive-balanza-stage"><canvas id="ive-chart-balanza" aria-label="Balanza de ingresos y egresos por origen"></canvas></div>
+                        </section>
+                        <section class="er-card" aria-labelledby="ive-top-title">
+                            <div class="er-card-head"><h3 id="ive-top-title"><i class="fas fa-chart-bar" aria-hidden="true"></i> ¿En qué se va el dinero?</h3><small id="ive-top-sub">Principales grupos de egreso, por origen</small></div>
+                            <div class="ive-top-stage" id="ive-top-stage"><canvas id="ive-chart-top" aria-label="Principales grupos de egreso"></canvas></div>
+                        </section>
+                    </div>
+
+                    <section class="er-card ive-table-card" aria-labelledby="ive-table-title">
+                        <div class="er-card-head ive-table-head">
+                            <div><h3 id="ive-table-title"><i class="fas fa-table-list" aria-hidden="true"></i> Detalle Ingresos VS Egresos</h3><small id="ive-table-sub">Caja y Banco lado a lado. Abra un grupo para ver sus conceptos.</small></div>
+                            <div class="ive-table-tools">
+                                <label class="ive-search"><i class="fas fa-magnifying-glass" aria-hidden="true"></i><span class="sr-only">Buscar concepto</span><input type="search" id="ive-buscar" placeholder="Buscar grupo o concepto"></label>
+                                <select id="ive-orden" aria-label="Ordenar grupos"><option value="total">Mayor importe</option><option value="az">A – Z</option></select>
+                                <button type="button" class="ive-btn-ghost" id="ive-btn-expandir" onclick="iveExpandirTodo()"><i class="fas fa-up-right-and-down-left-from-center" aria-hidden="true"></i> <span>Expandir todo</span></button>
+                            </div>
+                        </div>
+                        <div class="ive-legend" aria-hidden="true"><span class="ive-pill ive-pill-caja">Caja</span> efectivo <span class="ive-pill ive-pill-banco">Banco</span> bancario <span class="ive-legend-reasignado"><i class="fas fa-share"></i> reasignado por la agrupación</span></div>
+                        <div class="ive-table-wrap">
+                            <table class="ive-table">
+                                <thead><tr><th scope="col">Grupo / Concepto</th><th scope="col">Origen</th><th scope="col">Caja (S/)</th><th scope="col">Banco (S/)</th><th scope="col">Total (S/)</th><th scope="col">% sección</th></tr></thead>
+                                <tbody id="ive-tbody"></tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+
+                <div class="ive-backdrop" id="ive-backdrop" hidden onclick="iveCerrarPanel()"></div>
+                <aside class="ive-drawer" id="ive-drawer" role="dialog" aria-modal="false" aria-labelledby="ive-drawer-title" hidden>
+                    <header class="ive-drawer-head">
+                        <div>
+                            <h2 id="ive-drawer-title" tabindex="-1"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i> Personalizar agrupación</h2>
+                            <p>Una categorías y razones de Caja y Banco. Los montos nunca cambian: solo cómo se agrupan.</p>
+                        </div>
+                        <button type="button" class="ive-icon-btn" onclick="iveCerrarPanel()" aria-label="Cerrar panel"><i class="fas fa-xmark"></i></button>
+                    </header>
+                    <div class="ive-drawer-esquema">
+                        <div class="ive-esquema-row">
+                            <label for="ive-esquema-nombre">Nombre del esquema</label>
+                            <span class="ive-dirty" id="ive-dirty" hidden><i class="fas fa-circle" aria-hidden="true"></i> Cambios sin guardar</span>
+                        </div>
+                        <input type="text" id="ive-esquema-nombre" maxlength="60" placeholder="Ej. Vista gerencia" autocomplete="off">
+                        <div class="ive-esquema-actions">
+                            <button type="button" class="btn-save" id="ive-btn-guardar" onclick="iveGuardar()"><i class="fas fa-floppy-disk"></i> Guardar</button>
+                            <button type="button" class="ive-btn-ghost" id="ive-btn-guardar-como" onclick="iveGuardarComo()"><i class="far fa-copy"></i> Guardar como</button>
+                            <button type="button" class="ive-btn-ghost" id="ive-btn-deshacer" onclick="iveDeshacer()" disabled><i class="fas fa-rotate-left"></i> Deshacer</button>
+                            <button type="button" class="ive-btn-ghost" id="ive-btn-descartar" onclick="iveDescartar()"><i class="fas fa-ban"></i> Descartar</button>
+                            <button type="button" class="ive-btn-ghost" id="ive-btn-predeterminado" onclick="iveMarcarPredeterminado()" hidden><i class="far fa-star"></i> Predeterminado</button>
+                            <button type="button" class="ive-btn-ghost ive-btn-danger" id="ive-btn-eliminar" onclick="iveEliminarEsquema()" hidden><i class="far fa-trash-can"></i> Eliminar</button>
+                        </div>
+                        <p class="ive-esquema-meta" id="ive-esquema-meta"></p>
+                    </div>
+                    <div class="ive-garantia" id="ive-garantia" aria-live="polite"></div>
+                    <div class="ive-tabs" role="tablist" aria-label="Secciones de personalización">
+                        <button type="button" role="tab" id="ive-tab-sugerencias" aria-controls="ive-panel-sugerencias" aria-selected="true" onclick="iveTab('sugerencias')">Sugerencias <span class="ive-count" id="ive-count-sugerencias">0</span></button>
+                        <button type="button" role="tab" id="ive-tab-grupos" aria-controls="ive-panel-grupos" aria-selected="false" tabindex="-1" onclick="iveTab('grupos')">Grupos <span class="ive-count" id="ive-count-grupos">0</span></button>
+                        <button type="button" role="tab" id="ive-tab-reglas" aria-controls="ive-panel-reglas" aria-selected="false" tabindex="-1" onclick="iveTab('reglas')">Reglas <span class="ive-count" id="ive-count-reglas">0</span></button>
+                    </div>
+                    <div class="ive-drawer-body">
+                        <div class="ive-panel" id="ive-panel-sugerencias" role="tabpanel" aria-labelledby="ive-tab-sugerencias"></div>
+                        <div class="ive-panel" id="ive-panel-grupos" role="tabpanel" aria-labelledby="ive-tab-grupos" hidden></div>
+                        <div class="ive-panel" id="ive-panel-reglas" role="tabpanel" aria-labelledby="ive-tab-reglas" hidden></div>
+                    </div>
+                </aside>
+                <div class="ive-menu" id="ive-menu" role="dialog" aria-label="Elegir destino" hidden></div>
+                <div class="ive-toast" id="ive-toast" role="status" aria-live="polite" hidden></div>
+            </div>
     </div>
 
     <!-- Modales -->
@@ -1694,7 +1802,8 @@
         </div>
     </div>
 
-    <script src="script.js?v=20261207"></script>
+    <script src="js/ive-agrupacion.js?v=20261211"></script>
+    <script src="script.js?v=20261211"></script>
 </body>
 
 </html>

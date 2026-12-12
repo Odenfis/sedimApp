@@ -1,0 +1,1052 @@
+[
+{
+"empresa": 2,
+"Estado": "1.Ingresos Caja     ",
+"Categoria": "Caja                                    ",
+"Razon": "Venta                                   ",
+"Monto": 81778.68
+},
+{
+"empresa": 2,
+"Estado": "2.Ingresos Banco    ",
+"Categoria": "Banco                                   ",
+"Razon": "Venta                                   ",
+"Monto": 248071.92
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Uniforme                                ",
+"Monto": -335
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Utiles De Oficina-limpiez               ",
+"Monto": -44.4
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Abarrotes                               ",
+"Monto": -4216.75
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Artículos cocina                        ",
+"Monto": -83.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Artículos Limpieza                      ",
+"Monto": -1547.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Descartables                            ",
+"Monto": -288.96
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Fruta                                   ",
+"Monto": -40
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Medicina                                ",
+"Monto": -135.4
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almacen                                 ",
+"Razon": "Menajeria                               ",
+"Monto": -245
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Almuerzo                                ",
+"Razon": "Almuerzo                                ",
+"Monto": -2299.8
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Bebidas                                 ",
+"Razon": "Agua Botella                            ",
+"Monto": -182.8
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Bebidas                                 ",
+"Razon": "Gaseosa                                 ",
+"Monto": -468.4
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Piernas Pollo                           ",
+"Monto": -83
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Sangre                                  ",
+"Monto": -105
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "solomillo                               ",
+"Monto": -81.4
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Alitas                                  ",
+"Monto": -1311.9
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Bofe                                    ",
+"Monto": -30
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Cabrito                                 ",
+"Monto": -20.7
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Churrasco                               ",
+"Monto": -648.8
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Huesos                                  ",
+"Monto": -141
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Lomo Fino                               ",
+"Monto": -8086.6
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Mondonguito                             ",
+"Monto": -1070.4
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Panceta con Cuero                       ",
+"Monto": -1021.8
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Patita Chancho                          ",
+"Monto": -285.2
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Pato                                    ",
+"Monto": -1133.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Pechuga                                 ",
+"Monto": -10970.9
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Pechuga promo                           ",
+"Monto": -1384.7
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Carnes                                  ",
+"Razon": "Pejerrey                                ",
+"Monto": -615
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Cena                                    ",
+"Razon": "Cena                                    ",
+"Monto": -776.8
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Combustible                             ",
+"Razon": "Jeep Patriot Plata                      ",
+"Monto": -150
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Decoracion                              ",
+"Razon": "Decoracion                              ",
+"Monto": -2235
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Frutas                                  ",
+"Razon": "Frutas                                  ",
+"Monto": -38.22
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Gastos Operativos                       ",
+"Razon": "Animales                                ",
+"Monto": -314.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Gastos Operativos                       ",
+"Razon": "Capacitaciones                          ",
+"Monto": -500
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Gastos Operativos                       ",
+"Razon": "Mano de Obra                            ",
+"Monto": -1840
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Gastos Operativos                       ",
+"Razon": "Mantenimiento                           ",
+"Monto": -140
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Gastos Operativos                       ",
+"Razon": "Materiales                              ",
+"Monto": -369.61
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Generales                               ",
+"Razon": "Compra                                  ",
+"Monto": -156.35
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Generales                               ",
+"Razon": "Otros                                   ",
+"Monto": -644.3
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Gerardo                                 ",
+"Razon": "Sueldos                                 ",
+"Monto": -4300
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Gerardo                                 ",
+"Razon": "Casa                                    ",
+"Monto": -5794.7
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Hielo                                   ",
+"Razon": "Hielo                                   ",
+"Monto": -1530
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Movilidad                               ",
+"Razon": "Taxi Local                              ",
+"Monto": -583
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Movilidad                               ",
+"Razon": "Encomiendas                             ",
+"Monto": -162
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Obsequios                               ",
+"Razon": "Obsequios                               ",
+"Monto": -182.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Oficina                                 ",
+"Razon": "Sueldos                                 ",
+"Monto": -761.8
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Oficina                                 ",
+"Razon": "Almuerzo                                ",
+"Monto": -141.7
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Oficina                                 ",
+"Razon": "Desayuno                                ",
+"Monto": -75
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Oficina                                 ",
+"Razon": "Materiales y utiles de oficina          ",
+"Monto": -176.1
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Oficina                                 ",
+"Razon": "Movilidad                               ",
+"Monto": -29
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Postres                                 ",
+"Razon": "Helados                                 ",
+"Monto": -125.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Publicidad                              ",
+"Razon": "Publicaciones                           ",
+"Monto": -300
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Servicios                               ",
+"Razon": "Spotify                                 ",
+"Monto": -33
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Servicios                               ",
+"Razon": "Youtube                                 ",
+"Monto": -18
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Servicios                               ",
+"Razon": "Agua Potable                            ",
+"Monto": -1100
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Servicios                               ",
+"Razon": "Celular                                 ",
+"Monto": -30
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Servicios                               ",
+"Razon": "Nube                                    ",
+"Monto": -943
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Sueldo administrativo                   ",
+"Monto": -1200
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Sueldos                                 ",
+"Monto": -12992.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Sueldos Operativos                      ",
+"Monto": -3679.81
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Propina                                 ",
+"Monto": -3860.7
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Recibo Por Honorarios                   ",
+"Monto": -1090
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Adelantos Del Personal                  ",
+"Monto": -1284
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Comision                                ",
+"Monto": -2777.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Horas Extras                            ",
+"Monto": -7.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Sunat                                   ",
+"Razon": "Rus                                     ",
+"Monto": -90
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Terminal                                ",
+"Razon": "Compras                                 ",
+"Monto": -3558.66
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Vegetales                               ",
+"Razon": "Vegetales Local                         ",
+"Monto": -488.18
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Vegetales                               ",
+"Razon": "Hermelida                               ",
+"Monto": -621.5
+},
+{
+"empresa": 2,
+"Estado": "3.Egreso Caja       ",
+"Categoria": "Vegetales                               ",
+"Razon": "Papa Cascara                            ",
+"Monto": -8935.08
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Almacen                                 ",
+"Razon": "Abarrotes                               ",
+"Monto": -22072.8
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Almacen                                 ",
+"Razon": "Artículos cocina                        ",
+"Monto": -266
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Almacen                                 ",
+"Razon": "Artículos Limpieza                      ",
+"Monto": -1373.44
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Almacen                                 ",
+"Razon": "Descartables                            ",
+"Monto": -5305.29
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Almacen                                 ",
+"Razon": "Menajeria                               ",
+"Monto": -570.38
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Almacen                                 ",
+"Razon": "Uniforme                                ",
+"Monto": -630
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Almuerzo                                ",
+"Razon": "Almuerzo                                ",
+"Monto": -587.93
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Apdayc                                  ",
+"Razon": "Apdayc                                  ",
+"Monto": -256
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Bebidas                                 ",
+"Razon": "Agua Botella                            ",
+"Monto": -714
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Bebidas                                 ",
+"Razon": "Cerveza                                 ",
+"Monto": -1207.76
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Bebidas                                 ",
+"Razon": "Gaseosa                                 ",
+"Monto": -2723.92
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Bebidas                                 ",
+"Razon": "Licores                                 ",
+"Monto": -2774.56
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Bife ancho                              ",
+"Monto": -434.5
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Bife Angosto                            ",
+"Monto": -235.39
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Cabrito                                 ",
+"Monto": -1343.53
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Carne Molida                            ",
+"Monto": -118.8
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Chuleta                                 ",
+"Monto": -1473.47
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Chuleta Premiun                         ",
+"Monto": -539.93
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Chuleta promo                           ",
+"Monto": -259.97
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Churraasco Premiun                      ",
+"Monto": -1850.57
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Churrasco                               ",
+"Monto": -1409.63
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Churrasco promo                         ",
+"Monto": -98.19
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Costillas                               ",
+"Monto": -2418.93
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Lomo Cabeza                             ",
+"Monto": -5875.17
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Lomo Fino                               ",
+"Monto": -685.04
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Panceta                                 ",
+"Monto": -2706.96
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Panceta con Cuero                       ",
+"Monto": -339.16
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Picaña                                  ",
+"Monto": -465.48
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Carnes                                  ",
+"Razon": "Tira de cerdo                           ",
+"Monto": -112.97
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Combustible                             ",
+"Razon": "Citroen (blanco)                        ",
+"Monto": -150
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Combustible                             ",
+"Razon": "Jeep Patriot Plata                      ",
+"Monto": -200
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Combustible                             ",
+"Razon": "Jeep Roja                               ",
+"Monto": -629.22
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Adelantos                               ",
+"Monto": -300
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "AFP                                     ",
+"Monto": -5747.99
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Alquileres                              ",
+"Monto": -14000
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Comision Tarjeta IZIPAY                 ",
+"Monto": -4209.01
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Comision Tarjeta PEDIDOS YA             ",
+"Monto": -5092.32
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Comisiones                              ",
+"Monto": -6.5
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "CTS                                     ",
+"Monto": -12693.02
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Gas Finan PRESTAMO BBVA                 ",
+"Monto": -4600
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Liquidación                             ",
+"Monto": -1751.93
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Mantenimiento                           ",
+"Monto": -62.58
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Percepcion                              ",
+"Monto": -99.61
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Sueldos ESSALUD                         ",
+"Monto": -5178
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "sueldos operativos                      ",
+"Monto": -40974.35
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Sunat Detracciones                      ",
+"Monto": -299
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Sunat Igv                               ",
+"Monto": -15587
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Sunat ONP                               ",
+"Monto": -207
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Sunat RENTA                             ",
+"Monto": -4198
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Sunat RENTA 4                           ",
+"Monto": -313
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "CtaBancos                               ",
+"Razon": "Sunat RENTA 5                           ",
+"Monto": -330
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Decoracion                              ",
+"Razon": "Decoracion                              ",
+"Monto": -1601
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Frutas                                  ",
+"Razon": "Frutas                                  ",
+"Monto": -3327.29
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Gastos Operativos                       ",
+"Razon": "Activo Fijo                             ",
+"Monto": -800
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Gastos Operativos                       ",
+"Razon": "Mano de Obra                            ",
+"Monto": -634.8
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Gastos Operativos                       ",
+"Razon": "Materiales                              ",
+"Monto": -720.65
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Generales                               ",
+"Razon": "Compra                                  ",
+"Monto": -165.5
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Generales                               ",
+"Razon": "Otros                                   ",
+"Monto": -24.6
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Generales                               ",
+"Razon": "Seguros                                 ",
+"Monto": -841.44
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Imprenta                                ",
+"Razon": "Reportes                                ",
+"Monto": -120
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Imprenta                                ",
+"Razon": "Sticker                                 ",
+"Monto": -280
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Movilidad                               ",
+"Razon": "Delivery                                ",
+"Monto": -2347
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Movilidad                               ",
+"Razon": "Encomiendas                             ",
+"Monto": -15
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Oficina                                 ",
+"Razon": "Materiales y utiles de oficina          ",
+"Monto": -12
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Postres                                 ",
+"Razon": "Tortas                                  ",
+"Monto": -227.1
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Publicidad                              ",
+"Razon": "Publicaciones                           ",
+"Monto": -40
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Publicidad                              ",
+"Razon": "Publicidad                              ",
+"Monto": -779
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Servicios                               ",
+"Razon": "Agua Potable                            ",
+"Monto": -465.25
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Servicios                               ",
+"Razon": "Celular                                 ",
+"Monto": -299.34
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Servicios                               ",
+"Razon": "Gas                                     ",
+"Monto": -6602.01
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Servicios                               ",
+"Razon": "Internet Claro                          ",
+"Monto": -228.99
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Servicios                               ",
+"Razon": "Internet Movistar                       ",
+"Monto": -311.7
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Sueldos                                 ",
+"Razon": "Recibo Por Honorarios                   ",
+"Monto": -2630
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Terminal                                ",
+"Razon": "Compras                                 ",
+"Monto": -12139.66
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Unimpro                                 ",
+"Razon": "Unimpro                                 ",
+"Monto": -181.91
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Vegetales                               ",
+"Razon": "Hermelida                               ",
+"Monto": -20279.63
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Vegetales                               ",
+"Razon": "Limon                                   ",
+"Monto": -1073
+},
+{
+"empresa": 2,
+"Estado": "4.Egreso Banco      ",
+"Categoria": "Vegetales                               ",
+"Razon": "Vegetales Local                         ",
+"Monto": -193.99
+}
+]

@@ -342,6 +342,7 @@ function setupSidebarNavigation() {
 //  NAVEGACIÓN (ACTUALIZADA PARA SUBMENÚS)
 // ==========================================
 function showView(viewName) {
+    if (viewName !== 'ingresos-egresos' && typeof iveAlSalirDeVista === 'function') iveAlSalirDeVista();
     // 1. Ocultar todas las secciones
     document.querySelectorAll('.view-section').forEach(el => {
         el.style.display = 'none';
@@ -393,6 +394,8 @@ function showView(viewName) {
         if (viewName === 'reporte-ventas-mesas') inicializarVentasMesas();
 
         if (viewName === 'estado-resultados-restaurante') inicializarEstadoResultados();
+
+        if (viewName === 'ingresos-egresos') inicializarIngresosEgresos();
     }
 
     // 4. Activar visualmente el ítem
@@ -4607,6 +4610,1199 @@ async function erExportar(formato, btn) {
         URL.revokeObjectURL(link.href);
     } catch (error) {
         console.error('Error exportando estado de resultados:', error);
+        alert(error.message || 'Error al exportar');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = original;
+    }
+}
+
+// ==========================================
+//  ESTADOS RESULTADOS: INGRESOS VS EGRESOS
+//  Datos: sp_Balance_Calculo_anterior (vía /api/reports/ingresos-egresos).
+//  La agrupación se calcula aquí con IveAgrupacion (/js/ive-agrupacion.js), el mismo
+//  código que usa el servidor para Excel y PDF.
+// ==========================================
+const IVE = {
+    init: false, seq: 0,
+    data: null,          // respuesta del servidor (líneas base, esquemas, catálogo)
+    aplicados: null,     // filtros con los que se generó
+    seleccion: 'automatica', // 'original' | 'automatica' | 'esquema:<id>' | 'borrador'
+    borrador: null,      // { id, version, nombre, reglas, ignoradas } en edición
+    sucio: false,
+    deshacer: [],
+    gruposExtra: [],     // grupos nuevos aún vacíos (solo en pantalla)
+    abiertos: new Set(),
+    resultado: null,
+    tab: 'sugerencias',
+    charts: { balanza: null, top: null },
+    menuAncla: null
+};
+const IVE_ORIGEN = { CAJA: 'Caja', BANCO: 'Banco' };
+
+function iveColores() {
+    const oscuro = document.documentElement.getAttribute('data-theme') === 'dark';
+    return { CAJA: oscuro ? '#F59E0B' : '#D97706', BANCO: oscuro ? '#5585E8' : '#2F5FC4' };
+}
+
+function iveEl(tag, clase, texto) {
+    const el = document.createElement(tag);
+    if (clase) el.className = clase;
+    if (texto !== undefined && texto !== null) el.textContent = texto;
+    return el;
+}
+
+function ivePill(origen) {
+    return iveEl('span', `ive-pill ive-pill-${origen === 'CAJA' ? 'caja' : 'banco'}`, IVE_ORIGEN[origen]);
+}
+
+function ivePills(origenes) {
+    const cont = iveEl('span', 'ive-pills');
+    ['CAJA', 'BANCO'].filter(o => (origenes || []).includes(o)).forEach(o => cont.appendChild(ivePill(o)));
+    return cont;
+}
+
+function iveBoton(clase, html, onClick, titulo) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = clase;
+    b.innerHTML = html; // solo íconos y textos fijos del código
+    if (titulo) { b.title = titulo; b.setAttribute('aria-label', titulo); }
+    b.addEventListener('click', onClick);
+    return b;
+}
+
+// ---------- Inicialización y filtros ----------
+async function inicializarIngresosEgresos() {
+    if (!IVE.init) {
+        IVE.init = true;
+        const hoy = new Date();
+        const base = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+        const mes = document.getElementById('ive-mes');
+        ER_MESES.forEach((nombre, i) => mes.add(new Option(nombre, String(i + 1))));
+        const anio = document.getElementById('ive-anio');
+        for (let a = hoy.getFullYear(); a >= ER_ANIO_MINIMO; a--) anio.add(new Option(String(a), String(a)));
+        mes.value = String(base.getMonth() + 1);
+        anio.value = String(base.getFullYear());
+        const limitar = () => {
+            Array.from(mes.options).forEach(o => { o.disabled = Number(anio.value) === hoy.getFullYear() && Number(o.value) > hoy.getMonth() + 1; });
+            if (mes.selectedOptions[0]?.disabled) mes.value = String(hoy.getMonth() + 1);
+        };
+        anio.addEventListener('change', limitar);
+        limitar();
+        ['ive-empresa', 'ive-mes', 'ive-anio'].forEach(id => document.getElementById(id).addEventListener('change', iveMarcarPendiente));
+        document.getElementById('ive-agrupacion').addEventListener('change', iveCambiarAgrupacion);
+        document.getElementById('ive-buscar').addEventListener('input', () => iveRenderTabla());
+        document.getElementById('ive-orden').addEventListener('change', () => iveRenderTabla());
+        document.getElementById('ive-esquema-nombre').addEventListener('input', () => {
+            if (!IVE.borrador) return;
+            IVE.borrador.nombre = document.getElementById('ive-esquema-nombre').value;
+            iveMarcarSucio();
+        });
+        try {
+            const response = await fetch('/api/empresas-permitidas');
+            if (response.ok) {
+                const empresas = await response.json();
+                (empresas || []).filter(e => e.tabla200_numero !== null && e.tabla200_numero !== undefined)
+                    .sort((a, b) => Number(a.tabla200_numero) - Number(b.tabla200_numero))
+                    .forEach(e => document.getElementById('ive-empresa').add(new Option(e.nombre_visible || e.nombre_ventas, String(e.tabla200_numero))));
+            }
+        } catch (error) {
+            console.error('No se pudieron cargar las empresas de Ingresos VS Egresos:', error);
+        }
+        new MutationObserver(() => { if (IVE.resultado) iveRenderCharts(); })
+            .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                if (IVE.resultado && document.getElementById('view-ingresos-egresos').style.display !== 'none') iveRenderCharts();
+            }, 200);
+        });
+        window.addEventListener('beforeunload', event => {
+            if (IVE.sucio) { event.preventDefault(); event.returnValue = ''; }
+        });
+        document.addEventListener('keydown', iveTeclado);
+        document.addEventListener('click', event => {
+            const menu = document.getElementById('ive-menu');
+            if (!menu.hidden && !menu.contains(event.target) && event.target !== IVE.menuAncla && !IVE.menuAncla?.contains(event.target)) iveCerrarMenu();
+        });
+    }
+    if (!IVE.data && document.getElementById('ive-empresa').value) await iveGenerar();
+    else if (!document.getElementById('ive-empresa').value) iveEstado('info', 'fa-building', 'Sin empresas asignadas', 'Solicite al administrador que le asigne una empresa.');
+}
+
+// Al salir de la vista se cierra el panel; el borrador se conserva en memoria.
+function iveAlSalirDeVista() {
+    if (!IVE.init) return;
+    iveCerrarMenu();
+    const drawer = document.getElementById('ive-drawer');
+    if (!drawer.hidden) iveCerrarPanel();
+}
+
+function iveFiltros() {
+    return {
+        empresa: document.getElementById('ive-empresa').value,
+        mes: Number(document.getElementById('ive-mes').value),
+        anio: Number(document.getElementById('ive-anio').value)
+    };
+}
+
+function iveMarcarPendiente() {
+    if (!IVE.aplicados) return;
+    const f = iveFiltros();
+    const cambio = f.empresa !== IVE.aplicados.empresa || f.mes !== IVE.aplicados.mes || f.anio !== IVE.aplicados.anio;
+    document.getElementById('ive-btn-generar').classList.toggle('er-pending', cambio);
+}
+
+function iveEstado(tono, icono, titulo, detalle = '') {
+    const box = document.getElementById('ive-status');
+    box.replaceChildren();
+    if (!tono) { box.hidden = true; return; }
+    box.className = `er-status er-status-${tono}`;
+    const texto = document.createElement('div');
+    texto.appendChild(iveEl('strong', '', titulo));
+    if (detalle) texto.appendChild(iveEl('p', '', detalle));
+    box.append(erIcono(icono, tono === 'loading' ? 'fa-spin' : ''), texto);
+    box.hidden = false;
+}
+
+async function iveGenerar() {
+    const f = iveFiltros();
+    if (!f.empresa) { alert('Seleccione una empresa.'); return; }
+    const cambiaEmpresa = IVE.aplicados && IVE.aplicados.empresa !== f.empresa;
+    if (cambiaEmpresa && IVE.sucio && !confirm('Tiene cambios sin guardar en la agrupación de otra empresa. ¿Desea descartarlos?')) return;
+    const empresaNombre = document.getElementById('ive-empresa').selectedOptions[0]?.textContent || '';
+    const periodo = `${ER_MESES[f.mes - 1]} ${f.anio}`;
+    const btn = document.getElementById('ive-btn-generar');
+    const original = btn.innerHTML;
+    const sequence = ++IVE.seq;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generando...';
+    ['ive-btn-excel', 'ive-btn-pdf', 'ive-btn-personalizar'].forEach(id => { document.getElementById(id).disabled = true; });
+    document.getElementById('ive-hero-empresa').textContent = empresaNombre;
+    document.getElementById('ive-hero-periodo').textContent = periodo;
+    iveEstado('loading', 'fa-circle-notch', 'Calculando ingresos y egresos…', `${empresaNombre} · ${periodo}`);
+    try {
+        const response = await fetch('/api/reports/ingresos-egresos', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (sequence !== IVE.seq) return;
+        if (!response.ok) {
+            const error = new Error(data.message || 'No se pudo generar el reporte.');
+            error.status = response.status;
+            throw error;
+        }
+        const primeraVez = !IVE.aplicados || cambiaEmpresa;
+        IVE.data = data;
+        IVE.aplicados = f;
+        if (primeraVez) {
+            // Al abrir una empresa se aplica su esquema predeterminado (si lo hay).
+            IVE.borrador = null; IVE.sucio = false; IVE.deshacer = []; IVE.gruposExtra = []; IVE.abiertos = new Set();
+            const pred = data.esquemas.find(e => e.predeterminado);
+            IVE.seleccion = pred ? `esquema:${pred.id}` : 'automatica';
+        } else if (IVE.seleccion.startsWith('esquema:') && !iveEsquema(Number(IVE.seleccion.split(':')[1]))) {
+            IVE.seleccion = 'automatica';
+        }
+        iveEstado(null);
+        if (data.vacio) iveEstado('empty', 'fa-receipt', 'Sin movimientos en el período', `${empresaNombre} no registra ingresos ni egresos en ${periodo}.`);
+        document.getElementById('ive-content').hidden = Boolean(data.vacio);
+        iveRender();
+        // Los ingresos (normalmente un solo grupo: Venta) se muestran abiertos al cargar.
+        if (primeraVez && IVE.resultado) { IVE.resultado.ingresos.grupos.forEach(g => IVE.abiertos.add(`ingresos|${g.clave}`)); iveRenderTabla(); }
+        ['ive-btn-excel', 'ive-btn-pdf', 'ive-btn-personalizar'].forEach(id => { document.getElementById(id).disabled = Boolean(data.vacio); });
+    } catch (error) {
+        if (sequence !== IVE.seq) return;
+        IVE.data = null; IVE.resultado = null;
+        document.getElementById('ive-content').hidden = true;
+        document.getElementById('ive-hero-badge').hidden = true;
+        iveCerrarPanel();
+        if (error.status === 403) iveEstado('error', 'fa-lock', 'Acceso restringido', error.message);
+        else if (error.status === 503) iveEstado('warning', 'fa-hourglass-half', 'Reporte ocupado', error.message);
+        else iveEstado('error', 'fa-triangle-exclamation', 'No se pudo generar el reporte', error.message || 'Intente nuevamente.');
+    } finally {
+        if (sequence === IVE.seq) {
+            btn.disabled = false;
+            btn.innerHTML = original;
+            btn.classList.remove('er-pending');
+        }
+    }
+}
+
+// ---------- Agrupación activa ----------
+function iveEsquema(id) {
+    return (IVE.data?.esquemas || []).find(e => e.id === id) || null;
+}
+
+function iveConfig() {
+    if (IVE.borrador) return { modo: 'esquema', reglas: IVE.borrador.reglas, ignoradas: IVE.borrador.ignoradas, nombre: IVE.borrador.nombre };
+    if (IVE.seleccion.startsWith('esquema:')) {
+        const e = iveEsquema(Number(IVE.seleccion.split(':')[1]));
+        if (e) return { modo: 'esquema', reglas: e.reglas, ignoradas: e.ignoradas, nombre: e.nombre };
+    }
+    return { modo: IVE.seleccion === 'original' ? 'original' : 'automatica', reglas: [], ignoradas: [] };
+}
+
+function iveNombreAgrupacion() {
+    const cfg = iveConfig();
+    if (cfg.modo === 'original') return 'Original del ERP';
+    if (cfg.modo === 'automatica') return 'Automática (Caja + Banco)';
+    const nombre = (cfg.nombre || '').trim() || 'Nuevo esquema';
+    return IVE.sucio ? `${nombre} (sin guardar)` : nombre;
+}
+
+function iveRenderSelector() {
+    const select = document.getElementById('ive-agrupacion');
+    select.replaceChildren();
+    select.add(new Option('Automática (Caja + Banco)', 'automatica'));
+    select.add(new Option('Original del ERP', 'original'));
+    const esquemas = IVE.data?.esquemas || [];
+    if (esquemas.length) {
+        const grupo = document.createElement('optgroup');
+        grupo.label = 'Esquemas guardados';
+        esquemas.forEach(e => grupo.appendChild(new Option(`${e.predeterminado ? '★ ' : ''}${e.nombre}`, `esquema:${e.id}`)));
+        select.appendChild(grupo);
+    }
+    // Un borrador nuevo, o un esquema con cambios, aparece como opción propia ("✎ … (sin guardar)").
+    const enBorrador = IVE.borrador && (IVE.sucio || !IVE.borrador.id);
+    if (enBorrador) select.add(new Option(`✎ ${(IVE.borrador.nombre || '').trim() || 'Nuevo esquema'} (sin guardar)`, 'borrador'));
+    select.value = enBorrador ? 'borrador' : IVE.borrador ? `esquema:${IVE.borrador.id}` : IVE.seleccion;
+    select.disabled = !IVE.data;
+}
+
+function iveCambiarAgrupacion(event) {
+    const valor = event.target.value;
+    if (valor === 'borrador') return;
+    if (IVE.sucio && !confirm('Tiene cambios sin guardar en la agrupación. ¿Desea descartarlos?')) { iveRenderSelector(); return; }
+    IVE.borrador = null; IVE.sucio = false; IVE.deshacer = []; IVE.gruposExtra = [];
+    IVE.seleccion = valor;
+    iveCerrarPanel();
+    iveRender();
+}
+
+// ---------- Render principal ----------
+function iveRender() {
+    if (!IVE.data) return;
+    const cfg = iveConfig();
+    IVE.resultado = IveAgrupacion.aplicarAgrupacion(IVE.data.lineas, cfg);
+    const k = IVE.resultado.kpis;
+    document.getElementById('ive-hero-empresa').textContent = IVE.data.filtros.empresa;
+    document.getElementById('ive-hero-periodo').textContent = IVE.data.filtros.periodo;
+    document.getElementById('ive-hero-agrupacion').textContent = iveNombreAgrupacion();
+    const badge = document.getElementById('ive-hero-badge');
+    badge.replaceChildren();
+    badge.className = 'er-hero-badge ' + (k.superavit ? 'is-profit' : 'is-loss');
+    badge.append(erIcono(k.superavit ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'),
+        iveEl('span', '', k.superavit ? 'Superávit' : 'Déficit'),
+        iveEl('strong', '', k.cobertura == null ? '—' : `${erPct(k.cobertura)} cobertura`));
+    badge.title = 'Cobertura = Ingresos ÷ Egresos';
+    badge.hidden = Boolean(IVE.data.vacio);
+    iveRenderSelector();
+    if (IVE.data.vacio) return;
+    iveRenderVS();
+    iveRenderAvisos();
+    iveRenderCharts();
+    iveRenderTabla();
+    if (!document.getElementById('ive-drawer').hidden) iveRenderPanel();
+}
+
+function iveRenderVS() {
+    const k = IVE.resultado.kpis;
+    const tarjeta = (titulo, icono, tono, datos) => {
+        const card = iveEl('article', `ive-vs-card ive-vs-${tono}`);
+        const head = iveEl('div', 'ive-vs-head');
+        head.append(iveEl('span', 'ive-vs-icon'), iveEl('span', 'ive-vs-label', titulo));
+        head.firstChild.appendChild(erIcono(icono));
+        card.append(head, iveEl('strong', 'ive-vs-total', erMoney(datos.total)));
+        const lista = iveEl('ul', 'ive-vs-split');
+        ['CAJA', 'BANCO'].forEach(origen => {
+            const monto = origen === 'CAJA' ? datos.caja : datos.banco;
+            const li = iveEl('li');
+            li.append(ivePill(origen), iveEl('span', 'ive-vs-monto', erMoney(monto)),
+                iveEl('span', 'ive-vs-pct', datos.total ? erPct(monto / datos.total * 100) : '—'));
+            lista.appendChild(li);
+        });
+        const barra = iveEl('div', 'ive-vs-bar');
+        barra.setAttribute('aria-hidden', 'true');
+        ['CAJA', 'BANCO'].forEach(origen => {
+            const monto = origen === 'CAJA' ? datos.caja : datos.banco;
+            const seg = iveEl('span', `ive-seg-${origen === 'CAJA' ? 'caja' : 'banco'}`);
+            seg.style.width = `${datos.total > 0 ? Math.max(0, monto / datos.total * 100) : 0}%`;
+            barra.appendChild(seg);
+        });
+        card.append(lista, barra);
+        return card;
+    };
+    const centro = iveEl('article', `ive-vs-center ${k.superavit ? 'is-profit' : 'is-loss'}`);
+    const vs = iveEl('span', 'ive-vs-badge', 'VS');
+    vs.setAttribute('aria-hidden', 'true');
+    const res = iveEl('div', 'ive-vs-result');
+    res.append(iveEl('span', 'ive-vs-label', k.superavit ? 'Superávit' : 'Déficit'),
+        iveEl('strong', '', `${k.resultado < 0 ? '−' : ''}${erMoney(Math.abs(k.resultado))}`),
+        iveEl('small', '', k.cobertura == null ? 'Sin egresos en el período' : `Ingresos cubren el ${erPct(k.cobertura)} de los egresos`));
+    const netos = iveEl('ul', 'ive-vs-netos');
+    [['CAJA', k.netoCaja], ['BANCO', k.netoBanco]].forEach(([origen, neto]) => {
+        const li = iveEl('li');
+        li.append(ivePill(origen), iveEl('span', '', `Neto ${neto < 0 ? '−' : ''}${erMoney(Math.abs(neto))}`));
+        netos.appendChild(li);
+    });
+    res.appendChild(netos);
+    centro.append(vs, res);
+    document.getElementById('ive-vs').replaceChildren(
+        tarjeta('Ingresos', 'fa-arrow-down-long', 'in', k.ingresos), centro, tarjeta('Egresos', 'fa-arrow-up-long', 'out', k.egresos));
+}
+
+function iveRenderAvisos() {
+    const cont = document.getElementById('ive-avisos');
+    cont.replaceChildren();
+    const r = IVE.resultado;
+    const aviso = (clase, icono, texto, accion, onClick) => {
+        const div = iveEl('div', `ive-aviso ${clase}`);
+        div.append(erIcono(icono), iveEl('span', '', texto));
+        if (accion) div.appendChild(iveBoton('ive-btn-link', accion, onClick));
+        cont.appendChild(div);
+    };
+    if (IVE.sucio) aviso('is-draft', 'fa-pen-to-square', `Está viendo cambios sin guardar en «${(IVE.borrador.nombre || 'Nuevo esquema').trim() || 'Nuevo esquema'}».`, '<i class="fas fa-floppy-disk"></i> Guardar', () => { iveAbrirPanel(); iveGuardar(); });
+    if (r.modo !== 'original' && r.pendientesBancarios > 0) {
+        aviso('is-pending', 'fa-building-columns', `${r.pendientesBancarios} razones bancarias siguen en «CtaBancos», sin una categoría equivalente.`, '<i class="fas fa-wand-magic-sparkles"></i> Ver sugerencias', () => iveAbrirPanel('sugerencias'));
+    }
+    if (r.modo === 'original') aviso('is-info', 'fa-circle-info', 'Vista original del ERP: Caja y Banco se muestran por separado, como en el sistema.', null);
+}
+
+// ---------- Gráficas ----------
+function iveRenderCharts() {
+    if (typeof Chart === 'undefined' || !IVE.resultado) return;
+    IVE.charts.balanza?.destroy();
+    IVE.charts.top?.destroy();
+    const colors = cbChartColors();
+    const col = iveColores();
+    const k = IVE.resultado.kpis;
+    const ejeMonto = { stacked: true, beginAtZero: true, grid: { color: colors.grid }, ticks: { color: colors.text, maxTicksLimit: 5, callback: v => ccCompactMoney(v) } };
+    const ejeNombre = { stacked: true, grid: { display: false }, ticks: { color: colors.text, autoSkip: false } };
+    const etiquetaSeg = {
+        color: '#fff', font: { size: 11, weight: '700' }, clip: true,
+        display: ctx => { const v = ctx.dataset.data[ctx.dataIndex]; const max = Math.max(k.ingresos.total, k.egresos.total, 1); return v / max > 0.14; },
+        formatter: v => ccCompactMoney(v)
+    };
+    IVE.charts.balanza = new Chart(document.getElementById('ive-chart-balanza'), {
+        type: 'bar',
+        data: {
+            labels: ['Ingresos', 'Egresos'],
+            datasets: ['CAJA', 'BANCO'].map(o => ({
+                label: IVE_ORIGEN[o], backgroundColor: col[o], borderRadius: 4, borderSkipped: false, maxBarThickness: 46,
+                data: [o === 'CAJA' ? k.ingresos.caja : k.ingresos.banco, o === 'CAJA' ? k.egresos.caja : k.egresos.banco],
+                datalabels: etiquetaSeg
+            }))
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false, indexAxis: 'y',
+            plugins: {
+                legend: { position: 'bottom', labels: { color: colors.text, boxWidth: 12 } },
+                tooltip: { callbacks: { label: item => `${item.dataset.label}: ${erMoney(item.raw)}`, footer: items => `Total: ${erMoney(items[0].dataIndex === 0 ? k.ingresos.total : k.egresos.total)}` } }
+            },
+            scales: { x: ejeMonto, y: ejeNombre }
+        }
+    });
+
+    const grupos = IVE.resultado.egresos.grupos;
+    const top = grupos.slice(0, 10).map(g => ({ etiqueta: g.grupo + (g.origen ? ` (${IVE_ORIGEN[g.origen]})` : ''), caja: g.caja, banco: g.banco, total: g.total }));
+    const resto = grupos.slice(10);
+    if (resto.length) top.push({ etiqueta: `Otros (${resto.length})`, caja: resto.reduce((s, g) => s + g.caja, 0), banco: resto.reduce((s, g) => s + g.banco, 0), total: resto.reduce((s, g) => s + g.total, 0) });
+    const stage = document.getElementById('ive-top-stage');
+    stage.style.height = `${Math.max(220, 48 + top.length * 30)}px`;
+    const angosto = stage.clientWidth < 420;
+    IVE.charts.top = new Chart(document.getElementById('ive-chart-top'), {
+        type: 'bar',
+        data: {
+            labels: top.map(t => angosto && t.etiqueta.length > 16 ? `${t.etiqueta.slice(0, 15)}…` : t.etiqueta),
+            datasets: ['CAJA', 'BANCO'].map((o, i) => ({
+                label: IVE_ORIGEN[o], backgroundColor: col[o], borderRadius: 3, borderSkipped: false, maxBarThickness: 20,
+                data: top.map(t => o === 'CAJA' ? t.caja : t.banco),
+                datalabels: i === 1 ? {
+                    anchor: 'end', align: 'end', offset: 4, clip: false, color: colors.text, font: { size: 10, weight: '700' },
+                    formatter: (v, ctx) => ccCompactMoney(top[ctx.dataIndex].total)
+                } : { display: false }
+            }))
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false, indexAxis: 'y',
+            layout: { padding: { right: 52 } },
+            plugins: {
+                legend: { position: 'bottom', labels: { color: colors.text, boxWidth: 12 } },
+                tooltip: { callbacks: { title: items => top[items[0].dataIndex].etiqueta, label: item => `${item.dataset.label}: ${erMoney(item.raw)}`, footer: items => `Total: ${erMoney(top[items[0].dataIndex].total)}` } }
+            },
+            scales: { x: { ...ejeMonto, grace: '8%' }, y: { ...ejeNombre, ticks: { ...ejeNombre.ticks, font: { size: angosto ? 10 : 11 } } } }
+        }
+    });
+    document.getElementById('ive-top-sub').textContent = `Principales grupos de egreso por origen · ${iveNombreAgrupacion()}`;
+}
+
+// ---------- Tabla ----------
+function iveTextoProcedencia(c) {
+    return c.procedencias.map(p => `${IVE_ORIGEN[p.origen]} · ${p.categoria} › ${p.razon}: ${erMoney(p.importe)}`).join('\n');
+}
+
+// En la tabla los montos van sin "S/": el encabezado de cada columna ya indica la moneda.
+function iveNumero(valor) {
+    const n = Number(valor || 0);
+    return `${n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function iveCeldaMonto(valor, fuerte) {
+    const td = iveEl('td', 'ive-amount' + (valor ? '' : ' is-zero'), valor ? iveNumero(valor) : '—');
+    if (fuerte) td.classList.add('is-strong');
+    return td;
+}
+
+function iveCeldaPct(pct) {
+    const td = iveEl('td', 'ive-pct');
+    const wrap = iveEl('div', 'er-pct-cell');
+    const bar = iveEl('span', 'er-pct-bar');
+    const fill = iveEl('span');
+    fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+    bar.appendChild(fill);
+    wrap.append(bar, iveEl('span', '', erPct(pct)));
+    td.appendChild(wrap);
+    return td;
+}
+
+function iveOrdenar(lista, campo) {
+    const orden = document.getElementById('ive-orden').value;
+    return orden === 'az' ? [...lista].sort((a, b) => String(a[campo]).localeCompare(String(b[campo]), 'es')) : lista;
+}
+
+function iveRenderTabla() {
+    if (!IVE.resultado) return;
+    const tbody = document.getElementById('ive-tbody');
+    tbody.replaceChildren();
+    const busqueda = IveAgrupacion.normalizar(document.getElementById('ive-buscar').value);
+    const r = IVE.resultado;
+    const editable = r.modo !== 'original';
+    const seccion = (titulo, clave, datos, tono) => {
+        const head = iveEl('tr', `ive-row-section is-${tono}`);
+        const th = iveEl('th', '', titulo);
+        th.colSpan = 6; th.scope = 'rowgroup';
+        head.appendChild(th);
+        tbody.appendChild(head);
+        let visibles = 0;
+        iveOrdenar(datos.grupos, 'grupo').forEach(g => {
+            const coincideGrupo = !busqueda || IveAgrupacion.normalizar(g.grupo).includes(busqueda);
+            const conceptos = iveOrdenar(g.conceptos, 'concepto').filter(c => coincideGrupo || IveAgrupacion.normalizar(c.concepto).includes(busqueda));
+            if (!conceptos.length) return;
+            visibles++;
+            const id = `${clave}|${g.clave}`;
+            const abierto = IVE.abiertos.has(id) || Boolean(busqueda);
+            const tr = iveEl('tr', 'ive-row-group' + (g.reasignado ? ' is-reassigned' : ''));
+            const tdNombre = iveEl('td', 'ive-name');
+            const toggle = iveBoton('ive-toggle', `<i class="fas fa-chevron-right" aria-hidden="true"></i>`, () => {
+                if (IVE.abiertos.has(id)) IVE.abiertos.delete(id); else IVE.abiertos.add(id);
+                iveRenderTabla();
+            });
+            toggle.setAttribute('aria-expanded', String(abierto));
+            toggle.appendChild(iveEl('span', 'ive-group-name', g.grupo));
+            toggle.appendChild(iveEl('span', 'ive-group-count', `${g.conceptos.length}`));
+            tdNombre.appendChild(toggle);
+            const origenesGrupo = g.origen ? [g.origen] : [...new Set(g.conceptos.flatMap(c => c.origenes))];
+            tdNombre.appendChild(ivePills(origenesGrupo)).classList.add('ive-pills-inline');
+            if (clave === 'egresos' && editable && (g.categorias.length > 1 || g.reasignado)) {
+                const nota = iveEl('span', 'ive-group-note', `Reúne: ${g.categorias.join(', ')}`);
+                tdNombre.appendChild(nota);
+            }
+            const origenes = g.origen ? [g.origen] : [...new Set(g.conceptos.flatMap(c => c.origenes))];
+            const tdOrigen = iveEl('td', 'ive-origin');
+            tdOrigen.appendChild(ivePills(origenes));
+            tr.append(tdNombre, tdOrigen, iveCeldaMonto(g.caja, true), iveCeldaMonto(g.banco, true), iveCeldaMonto(g.total, true), iveCeldaPct(g.pct));
+            tbody.appendChild(tr);
+            if (!abierto) return;
+            conceptos.forEach(c => {
+                const fila = iveEl('tr', 'ive-row-concept' + (c.reasignado ? ' is-reassigned' : ''));
+                const td = iveEl('td', 'ive-name');
+                const nombre = iveEl('span', 'ive-concept-name');
+                if (c.reasignado) {
+                    const icono = erIcono('fa-share', 'ive-reassigned-icon');
+                    nombre.appendChild(icono);
+                }
+                nombre.appendChild(document.createTextNode(c.concepto));
+                nombre.title = `Viene de:\n${iveTextoProcedencia(c)}`;
+                td.appendChild(nombre);
+                if (clave === 'egresos' && editable) {
+                    td.appendChild(iveBoton('ive-row-action', '<i class="fas fa-ellipsis"></i>', event => iveMenuConcepto(event.currentTarget, g, c), `Mover o unir «${c.concepto}»`));
+                }
+                td.appendChild(ivePills(c.origenes)).classList.add('ive-pills-inline');
+                const tdO = iveEl('td', 'ive-origin');
+                tdO.appendChild(ivePills(c.origenes));
+                fila.append(td, tdO, iveCeldaMonto(c.caja), iveCeldaMonto(c.banco), iveCeldaMonto(c.total), iveCeldaPct(c.pctGrupo));
+                fila.lastChild.title = `${erPct(c.pctGrupo)} del grupo · ${erPct(c.pct)} de la sección`;
+                tbody.appendChild(fila);
+            });
+        });
+        if (!visibles) {
+            const vacio = iveEl('tr', 'ive-row-empty');
+            const td = iveEl('td', '', busqueda ? 'Sin coincidencias en esta sección.' : 'Sin movimientos.');
+            td.colSpan = 6;
+            vacio.appendChild(td);
+            tbody.appendChild(vacio);
+        }
+        const total = iveEl('tr', `ive-row-total is-${tono}`);
+        total.append(iveEl('td', 'ive-name', `Total ${titulo.toLowerCase()}`), iveEl('td'), iveCeldaMonto(datos.caja, true), iveCeldaMonto(datos.banco, true), iveCeldaMonto(datos.total, true), iveEl('td'));
+        tbody.appendChild(total);
+    };
+    seccion('Ingresos', 'ingresos', r.ingresos, 'in');
+    seccion('Egresos', 'egresos', r.egresos, 'out');
+    const k = r.kpis;
+    const fin = iveEl('tr', `ive-row-result ${k.superavit ? 'is-profit' : 'is-loss'}`);
+    const signo = iveNumero;
+    fin.append(iveEl('td', 'ive-name', `Resultado (${k.superavit ? 'superávit' : 'déficit'})`), iveEl('td'),
+        iveEl('td', 'ive-amount', signo(k.netoCaja)), iveEl('td', 'ive-amount', signo(k.netoBanco)), iveEl('td', 'ive-amount', signo(k.resultado)),
+        iveEl('td', 'ive-amount', k.cobertura == null ? '' : `${erPct(k.cobertura)} cob.`));
+    tbody.appendChild(fin);
+    const todos = [...r.ingresos.grupos.map(g => `ingresos|${g.clave}`), ...r.egresos.grupos.map(g => `egresos|${g.clave}`)];
+    const expandido = todos.length && todos.every(id => IVE.abiertos.has(id));
+    const btn = document.getElementById('ive-btn-expandir');
+    btn.querySelector('span').textContent = expandido ? 'Contraer todo' : 'Expandir todo';
+    btn.dataset.expandido = expandido ? '1' : '0';
+}
+
+function iveExpandirTodo() {
+    const r = IVE.resultado;
+    if (!r) return;
+    const btn = document.getElementById('ive-btn-expandir');
+    if (btn.dataset.expandido === '1') IVE.abiertos.clear();
+    else [...r.ingresos.grupos.map(g => `ingresos|${g.clave}`), ...r.egresos.grupos.map(g => `egresos|${g.clave}`)].forEach(id => IVE.abiertos.add(id));
+    iveRenderTabla();
+}
+
+// ---------- Edición (borrador, deshacer, aviso) ----------
+function iveIniciarBorrador() {
+    if (IVE.borrador) return;
+    const cfg = iveConfig();
+    const esquema = IVE.seleccion.startsWith('esquema:') ? iveEsquema(Number(IVE.seleccion.split(':')[1])) : null;
+    IVE.borrador = esquema
+        ? { id: esquema.id, version: esquema.version, nombre: esquema.nombre, reglas: [...esquema.reglas], ignoradas: [...esquema.ignoradas] }
+        : { id: null, version: null, nombre: '', reglas: [], ignoradas: [] };
+    // Desde la vista original se parte de la automática: la personalización une Caja y Banco.
+    if (cfg.modo === 'original') IVE.seleccion = 'automatica';
+    IVE.deshacer = [];
+}
+
+function iveAplicarCambio(nuevasReglas, mensaje, nuevasIgnoradas) {
+    iveIniciarBorrador();
+    IVE.deshacer.push({ reglas: IVE.borrador.reglas, ignoradas: IVE.borrador.ignoradas });
+    if (IVE.deshacer.length > 50) IVE.deshacer.shift();
+    try {
+        const cfg = IveAgrupacion.validarConfiguracion({ reglas: nuevasReglas, ignoradas: nuevasIgnoradas || IVE.borrador.ignoradas });
+        IVE.borrador.reglas = cfg.reglas;
+        IVE.borrador.ignoradas = cfg.ignoradas;
+    } catch (error) {
+        IVE.deshacer.pop();
+        alert(error.message);
+        return;
+    }
+    IVE.sucio = true;
+    iveRender();
+    if (mensaje) iveToast(mensaje, true);
+}
+
+function iveMarcarSucio() {
+    IVE.sucio = true;
+    document.getElementById('ive-dirty').hidden = false;
+    document.getElementById('ive-hero-agrupacion').textContent = iveNombreAgrupacion();
+    iveRenderSelector();
+    iveRenderAvisos();
+}
+
+function iveDeshacer() {
+    const previo = IVE.deshacer.pop();
+    if (!previo || !IVE.borrador) return;
+    IVE.borrador.reglas = previo.reglas;
+    IVE.borrador.ignoradas = previo.ignoradas;
+    IVE.sucio = true;
+    iveRender();
+    iveToast('Cambio deshecho', false);
+}
+
+function iveToast(mensaje, conDeshacer) {
+    const toast = document.getElementById('ive-toast');
+    toast.replaceChildren(erIcono('fa-check'), iveEl('span', '', mensaje));
+    if (conDeshacer) toast.appendChild(iveBoton('ive-btn-link', 'Deshacer', () => { iveDeshacer(); toast.hidden = true; }));
+    toast.hidden = false;
+    clearTimeout(IVE.toastTimer);
+    IVE.toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
+}
+
+function iveTeclado(event) {
+    if (document.getElementById('view-ingresos-egresos').style.display === 'none') return;
+    if (event.key === 'Escape') {
+        if (!document.getElementById('ive-menu').hidden) { iveCerrarMenu(); event.stopPropagation(); return; }
+        if (!document.getElementById('ive-drawer').hidden) iveCerrarPanel();
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !document.getElementById('ive-drawer').hidden
+        && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+        event.preventDefault();
+        iveDeshacer();
+    }
+}
+
+// ---------- Panel ----------
+function iveAbrirPanel(tab) {
+    if (!IVE.data || IVE.data.vacio) return;
+    if (IVE.resultado?.modo === 'original' && !IVE.borrador) { IVE.seleccion = 'automatica'; }
+    iveIniciarBorrador();
+    if (tab) IVE.tab = tab;
+    const drawer = document.getElementById('ive-drawer');
+    drawer.hidden = false;
+    document.getElementById('ive-backdrop').hidden = false;
+    document.getElementById('view-ingresos-egresos').classList.add('ive-editing');
+    iveRender();
+    iveRenderPanel();
+    document.getElementById('ive-drawer-title').focus();
+}
+
+function iveCerrarPanel() {
+    document.getElementById('ive-drawer').hidden = true;
+    document.getElementById('ive-backdrop').hidden = true;
+    document.getElementById('view-ingresos-egresos').classList.remove('ive-editing');
+    iveCerrarMenu();
+    // Un borrador sin cambios vuelve a ser el esquema (o la vista) de origen.
+    if (IVE.borrador && !IVE.sucio) {
+        IVE.seleccion = IVE.borrador.id ? `esquema:${IVE.borrador.id}` : IVE.seleccion;
+        IVE.borrador = null;
+        if (IVE.data && !IVE.data.vacio) iveRender();
+    }
+    setTimeout(() => { if (IVE.resultado) iveRenderCharts(); }, 0);
+}
+
+function iveTab(tab) {
+    IVE.tab = tab;
+    iveRenderPanel();
+}
+
+function iveRenderPanel() {
+    if (!IVE.borrador || !IVE.resultado) return;
+    const b = IVE.borrador;
+    const nombre = document.getElementById('ive-esquema-nombre');
+    if (document.activeElement !== nombre) nombre.value = b.nombre || '';
+    document.getElementById('ive-dirty').hidden = !IVE.sucio;
+    const disponibles = IVE.data.esquemasDisponibles;
+    const guardar = document.getElementById('ive-btn-guardar');
+    guardar.disabled = !disponibles || (!IVE.sucio && Boolean(b.id));
+    guardar.title = disponibles ? '' : 'Falta ejecutar sql/setup_ingresos_egresos.sql en la base de datos';
+    document.getElementById('ive-btn-guardar-como').disabled = !disponibles;
+    document.getElementById('ive-btn-deshacer').disabled = !IVE.deshacer.length;
+    const esquema = b.id ? iveEsquema(b.id) : null;
+    const pred = document.getElementById('ive-btn-predeterminado');
+    pred.hidden = !esquema || !IVE.data.puedeMarcarPredeterminado;
+    if (esquema) pred.innerHTML = esquema.predeterminado ? '<i class="fas fa-star"></i> Quitar predeterminado' : '<i class="far fa-star"></i> Hacer predeterminado';
+    document.getElementById('ive-btn-eliminar').hidden = !esquema;
+    const meta = document.getElementById('ive-esquema-meta');
+    if (!disponibles) meta.textContent = 'Para guardar esquemas falta ejecutar sql/setup_ingresos_egresos.sql. Puede personalizar y exportar igualmente.';
+    else if (esquema) meta.textContent = `Compartido con los usuarios de ${IVE.data.filtros.empresa}. ${esquema.actualizadoPor ? `Última edición: ${esquema.actualizadoPor}` : `Creado por ${esquema.creadoPor || '—'}`}${esquema.predeterminado ? ' · ★ Predeterminado' : ''}`;
+    else meta.textContent = `Nuevo esquema: al guardarlo quedará disponible para todos los usuarios de ${IVE.data.filtros.empresa}.`;
+
+    const k = IVE.resultado.kpis;
+    const garantia = document.getElementById('ive-garantia');
+    garantia.replaceChildren(erIcono('fa-shield-halved'), iveEl('span', '', `Totales intactos: Ingresos ${erMoney(k.ingresos.total)} · Egresos ${erMoney(k.egresos.total)}. Agrupar no cambia ningún monto.`));
+
+    const sugerencias = IveAgrupacion.sugerir(IVE.data.lineas, b, IVE.data.catalogo);
+    document.getElementById('ive-count-sugerencias').textContent = sugerencias.length;
+    document.getElementById('ive-count-grupos').textContent = IVE.resultado.egresos.grupos.length;
+    document.getElementById('ive-count-reglas').textContent = b.reglas.length;
+    ['sugerencias', 'grupos', 'reglas'].forEach(t => {
+        const tabBtn = document.getElementById(`ive-tab-${t}`);
+        tabBtn.setAttribute('aria-selected', String(IVE.tab === t));
+        tabBtn.tabIndex = IVE.tab === t ? 0 : -1;
+        document.getElementById(`ive-panel-${t}`).hidden = IVE.tab !== t;
+    });
+    if (IVE.tab === 'sugerencias') iveRenderSugerencias(sugerencias);
+    else if (IVE.tab === 'grupos') iveRenderGrupos();
+    else iveRenderReglas();
+}
+
+function iveVacio(icono, titulo, texto) {
+    const div = iveEl('div', 'ive-empty');
+    div.append(erIcono(icono), iveEl('strong', '', titulo), iveEl('p', '', texto));
+    return div;
+}
+
+function iveRenderSugerencias(sugerencias) {
+    const panel = document.getElementById('ive-panel-sugerencias');
+    panel.replaceChildren();
+    if (!sugerencias.length) {
+        panel.appendChild(iveVacio('fa-circle-check', 'Sin sugerencias pendientes', 'Todas las equivalencias detectadas ya fueron aceptadas o ignoradas. Puede seguir afinando en la pestaña Grupos.'));
+        return;
+    }
+    const intro = iveEl('div', 'ive-panel-intro');
+    intro.appendChild(iveEl('p', '', 'El sistema detectó razones que parecen pertenecer a otro grupo. Acepte las que correspondan.'));
+    intro.appendChild(iveBoton('btn-save ive-btn-sm', `<i class="fas fa-check-double"></i> Aceptar todas (${sugerencias.length})`, () => {
+        iveAplicarCambio([...IVE.borrador.reglas, ...sugerencias.map(s => s.regla)], `${sugerencias.length} sugerencias aceptadas`);
+    }));
+    panel.appendChild(intro);
+    const lista = iveEl('ul', 'ive-sug-list');
+    sugerencias.forEach(s => {
+        const li = iveEl('li', 'ive-sug' + (s.bancaria ? ' is-bank' : ''));
+        const desde = iveEl('div', 'ive-sug-from');
+        desde.append(ivePills(s.origenes), iveEl('span', 'ive-sug-path', `${s.categoria} › ${s.razon}`), iveEl('span', 'ive-sug-amount', erMoney(s.importe)));
+        const hacia = iveEl('div', 'ive-sug-to');
+        hacia.append(erIcono('fa-arrow-right-long'), iveEl('strong', '', s.grupo));
+        if (s.fusion) hacia.appendChild(iveEl('span', 'ive-sug-merge', `› se une con «${s.concepto}»`));
+        const motivo = iveEl('p', 'ive-sug-reason', s.motivo);
+        const acciones = iveEl('div', 'ive-sug-actions');
+        acciones.append(
+            iveBoton('btn-save ive-btn-sm', '<i class="fas fa-check"></i> Aceptar', () => iveAplicarCambio([...IVE.borrador.reglas, s.regla], `«${s.razon}» movido a ${s.grupo}`)),
+            iveBoton('ive-btn-ghost ive-btn-sm', 'Ignorar', () => iveAplicarCambio(IVE.borrador.reglas, `Sugerencia ignorada`, [...IVE.borrador.ignoradas, s.id])),
+            iveBoton('ive-btn-ghost ive-btn-sm', 'Otro destino…', event => {
+                const proc = IVE.data.lineas.filter(l => l.seccion === 'EGRESO' && `${l.catKey}|${l.razKey}` === s.id).map(l => ({ categoria: l.categoria, razon: l.razon }));
+                iveMenuDestino(event.currentTarget, `Mover «${s.razon}» a…`, null, destino => iveAplicarCambio(IveAgrupacion.moverProcedencias(IVE.borrador.reglas, proc, destino, null), `«${s.razon}» movido a ${destino}`));
+            })
+        );
+        li.append(desde, hacia, motivo, acciones);
+        lista.appendChild(li);
+    });
+    panel.appendChild(lista);
+}
+
+function iveRenderGrupos() {
+    const panel = document.getElementById('ive-panel-grupos');
+    const filtroPrevio = panel.querySelector('#ive-grupos-buscar')?.value || '';
+    panel.replaceChildren();
+    const herramientas = iveEl('div', 'ive-panel-intro');
+    const buscar = document.createElement('input');
+    buscar.type = 'search'; buscar.id = 'ive-grupos-buscar'; buscar.placeholder = 'Filtrar grupos o conceptos'; buscar.value = filtroPrevio;
+    buscar.setAttribute('aria-label', 'Filtrar grupos o conceptos');
+    buscar.addEventListener('input', () => iveFiltrarGrupos(buscar.value));
+    herramientas.append(buscar, iveBoton('ive-btn-ghost ive-btn-sm', '<i class="fas fa-plus"></i> Nuevo grupo', () => {
+        const nombre = (prompt('Nombre del nuevo grupo (ej. Planilla, Impuestos):') || '').trim().slice(0, 60);
+        if (!nombre) return;
+        if (!IVE.gruposExtra.some(g => IveAgrupacion.normalizar(g) === IveAgrupacion.normalizar(nombre))) IVE.gruposExtra.push(nombre);
+        iveRenderGrupos();
+        iveToast(`Grupo «${nombre}» creado. Mueva o arrastre conceptos hacia él.`, false);
+    }));
+    panel.appendChild(herramientas);
+    panel.appendChild(iveEl('p', 'ive-hint', 'Arrastre un concepto a otro grupo, o use ⋯ para moverlo o unirlo con otro concepto.'));
+    const grupos = IVE.resultado.egresos.grupos;
+    const claves = new Set(grupos.map(g => g.clave));
+    const extras = IVE.gruposExtra.filter(n => !claves.has(IveAgrupacion.normalizar(n)));
+    const lista = iveEl('div', 'ive-group-list');
+    extras.forEach(nombre => lista.appendChild(iveTarjetaGrupo({ clave: IveAgrupacion.normalizar(nombre), grupo: nombre, total: 0, conceptos: [], categorias: [], extra: true })));
+    grupos.forEach(g => lista.appendChild(iveTarjetaGrupo(g)));
+    panel.appendChild(lista);
+    if (filtroPrevio) iveFiltrarGrupos(filtroPrevio);
+}
+
+function iveFiltrarGrupos(texto) {
+    const q = IveAgrupacion.normalizar(texto);
+    document.querySelectorAll('#ive-panel-grupos .ive-gcard').forEach(card => {
+        const chips = card.querySelectorAll('.ive-chip');
+        const coincideGrupo = !q || IveAgrupacion.normalizar(card.dataset.nombre).includes(q);
+        let alguno = false;
+        chips.forEach(chip => {
+            const ok = coincideGrupo || IveAgrupacion.normalizar(chip.dataset.nombre).includes(q);
+            chip.hidden = !ok;
+            alguno = alguno || ok;
+        });
+        card.hidden = !(coincideGrupo || alguno);
+    });
+}
+
+function iveBuscarConcepto(grupoClave, conceptoClave) {
+    const g = IVE.resultado.egresos.grupos.find(x => x.clave === grupoClave);
+    return g ? { g, c: g.conceptos.find(x => x.clave === conceptoClave) } : null;
+}
+
+function iveTarjetaGrupo(g) {
+    const card = iveEl('section', 'ive-gcard' + (g.extra ? ' is-new' : ''));
+    card.dataset.nombre = g.grupo;
+    const head = iveEl('div', 'ive-gcard-head');
+    const titulo = iveEl('div', 'ive-gcard-title');
+    titulo.append(iveEl('strong', '', g.grupo), iveEl('span', '', g.extra ? 'Grupo nuevo' : `${erMoney(g.total)} · ${g.conceptos.length} conceptos`));
+    head.appendChild(titulo);
+    if (!g.extra) head.appendChild(iveBoton('ive-icon-btn', '<i class="fas fa-ellipsis-vertical"></i>', event => iveMenuGrupo(event.currentTarget, g), `Opciones del grupo «${g.grupo}»`));
+    card.appendChild(head);
+    if (!g.extra && (g.categorias.length > 1 || g.reasignado)) card.appendChild(iveEl('p', 'ive-gcard-note', `Categorías del ERP: ${g.categorias.join(', ')}`));
+    const chips = iveEl('div', 'ive-chips');
+    if (!g.conceptos.length) chips.appendChild(iveEl('p', 'ive-drop-hint', 'Arrastre conceptos aquí o use «Mover a…» en un concepto.'));
+    g.conceptos.forEach(c => {
+        const chip = iveEl('div', 'ive-chip' + (c.reasignado ? ' is-reassigned' : ''));
+        chip.draggable = true;
+        chip.dataset.nombre = c.concepto;
+        chip.title = `Viene de:\n${iveTextoProcedencia(c)}`;
+        chip.addEventListener('dragstart', event => {
+            event.dataTransfer.setData('text/plain', JSON.stringify({ g: g.clave, c: c.clave }));
+            event.dataTransfer.effectAllowed = 'move';
+            chip.classList.add('is-dragging');
+        });
+        chip.addEventListener('dragend', () => chip.classList.remove('is-dragging'));
+        const nombre = iveEl('span', 'ive-chip-name');
+        if (c.reasignado) nombre.appendChild(erIcono('fa-share', 'ive-reassigned-icon'));
+        nombre.appendChild(document.createTextNode(c.concepto));
+        chip.append(nombre, ivePills(c.origenes), iveEl('span', 'ive-chip-amount', ccCompactMoney(c.total)),
+            iveBoton('ive-chip-btn', '<i class="fas fa-ellipsis"></i>', event => iveMenuConcepto(event.currentTarget, g, c), `Mover o unir «${c.concepto}»`));
+        chips.appendChild(chip);
+    });
+    card.appendChild(chips);
+    card.addEventListener('dragover', event => { event.preventDefault(); card.classList.add('is-drop'); });
+    card.addEventListener('dragleave', event => { if (!card.contains(event.relatedTarget)) card.classList.remove('is-drop'); });
+    card.addEventListener('drop', event => {
+        event.preventDefault();
+        card.classList.remove('is-drop');
+        let datos = null;
+        try { datos = JSON.parse(event.dataTransfer.getData('text/plain')); } catch (_) { return; }
+        if (!datos || datos.g === g.clave) return;
+        const origen = iveBuscarConcepto(datos.g, datos.c);
+        if (!origen?.c) return;
+        iveAplicarCambio(IveAgrupacion.moverProcedencias(IVE.borrador.reglas, origen.c.procedencias, g.grupo, null), `«${origen.c.concepto}» movido a ${g.grupo}`);
+    });
+    return card;
+}
+
+function iveRenderReglas() {
+    const panel = document.getElementById('ive-panel-reglas');
+    panel.replaceChildren();
+    const b = IVE.borrador;
+    if (!b.reglas.length && !b.ignoradas.length) {
+        panel.appendChild(iveVacio('fa-list-check', 'Todavía no hay reglas', 'Cada vez que acepta una sugerencia o mueve un concepto se crea una regla. Las reglas se aplican a cualquier mes.'));
+        return;
+    }
+    if (b.reglas.length) {
+        const intro = iveEl('div', 'ive-panel-intro');
+        intro.appendChild(iveEl('p', '', 'Así se reagrupan los egresos. Una regla sobre una razón tiene prioridad sobre la de su categoría completa.'));
+        intro.appendChild(iveBoton('ive-btn-ghost ive-btn-sm ive-btn-danger', '<i class="fas fa-rotate"></i> Quitar todas', () => {
+            if (confirm('¿Quitar todas las reglas del esquema? Podrá deshacerlo.')) iveAplicarCambio([], 'Reglas quitadas');
+        }));
+        panel.appendChild(intro);
+        const lista = iveEl('ul', 'ive-rule-list');
+        b.reglas.forEach((regla, i) => {
+            const d = IveAgrupacion.describirRegla(regla);
+            const li = iveEl('li', 'ive-rule');
+            const texto = iveEl('div', 'ive-rule-text');
+            texto.append(iveEl('span', 'ive-rule-origin', d.origen), iveEl('span', 'ive-rule-from', d.desde), erIcono('fa-arrow-right-long'), iveEl('strong', '', d.hacia));
+            if (!IveAgrupacion.reglaAplicaA(regla, IVE.data.lineas)) texto.appendChild(iveEl('span', 'ive-rule-idle', 'sin movimientos este mes'));
+            li.append(texto, iveBoton('ive-icon-btn', '<i class="far fa-trash-can"></i>', () => {
+                iveAplicarCambio(b.reglas.filter((_, j) => j !== i), 'Regla eliminada');
+            }, `Eliminar regla ${d.texto}`));
+            lista.appendChild(li);
+        });
+        panel.appendChild(lista);
+    }
+    if (b.ignoradas.length) {
+        panel.appendChild(iveEl('h4', 'ive-subtitle', `Sugerencias ignoradas (${b.ignoradas.length})`));
+        const lista = iveEl('ul', 'ive-rule-list');
+        b.ignoradas.forEach(id => {
+            const [cat, raz] = id.split('|');
+            const linea = IVE.data.lineas.find(l => l.catKey === cat && l.razKey === raz);
+            const li = iveEl('li', 'ive-rule');
+            li.append(iveEl('span', 'ive-rule-from', linea ? `${linea.categoria} › ${linea.razon}` : `${cat} › ${raz}`),
+                iveBoton('ive-btn-ghost ive-btn-sm', 'Volver a sugerir', () => iveAplicarCambio(b.reglas, 'Sugerencia restaurada', b.ignoradas.filter(x => x !== id))));
+            lista.appendChild(li);
+        });
+        panel.appendChild(lista);
+    }
+}
+
+// ---------- Menús "Mover a…" / "Unir con…" ----------
+function iveCerrarMenu() {
+    const menu = document.getElementById('ive-menu');
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menu.replaceChildren();
+    const ancla = IVE.menuAncla;
+    IVE.menuAncla = null;
+    if (ancla && document.body.contains(ancla)) ancla.focus();
+}
+
+function iveAbrirMenu(ancla, titulo, construir) {
+    const menu = document.getElementById('ive-menu');
+    const mismo = !menu.hidden && IVE.menuAncla === ancla;
+    iveCerrarMenu();
+    if (mismo) return;
+    IVE.menuAncla = ancla;
+    menu.replaceChildren(iveEl('div', 'ive-menu-title', titulo));
+    construir(menu);
+    menu.hidden = false;
+    const rect = ancla.getBoundingClientRect();
+    const ancho = Math.min(320, window.innerWidth - 16);
+    menu.style.width = `${ancho}px`;
+    menu.style.left = `${Math.max(8, Math.min(rect.right - ancho, window.innerWidth - ancho - 8))}px`;
+    const alto = menu.offsetHeight;
+    const abajo = rect.bottom + 6;
+    menu.style.top = `${abajo + alto > window.innerHeight - 8 ? Math.max(8, rect.top - alto - 6) : abajo}px`;
+    (menu.querySelector('input') || menu.querySelector('button'))?.focus();
+}
+
+function iveMenuItem(menu, html, onClick, clase = '') {
+    const b = iveBoton(`ive-menu-item ${clase}`, html, () => { iveCerrarMenu(); onClick(); });
+    menu.appendChild(b);
+    return b;
+}
+
+// Lista de destinos con buscador: grupos del mes, grupos nuevos y categorías del catálogo del ERP.
+function iveMenuDestino(ancla, titulo, grupoActual, alElegir) {
+    iveAbrirMenu(ancla, titulo, menu => {
+        const input = document.createElement('input');
+        input.type = 'search'; input.placeholder = 'Buscar o escribir un grupo nuevo';
+        input.setAttribute('aria-label', 'Buscar grupo destino');
+        const lista = iveEl('div', 'ive-menu-list');
+        menu.append(input, lista);
+        const presentes = IVE.resultado.egresos.grupos.map(g => g.grupo);
+        const nombres = [...IVE.gruposExtra, ...presentes];
+        const vistos = new Set(nombres.map(n => IveAgrupacion.normalizar(n)));
+        const catalogo = (IVE.data.catalogo || []).filter(n => {
+            const k = IveAgrupacion.normalizar(n);
+            if (vistos.has(k)) return false;
+            vistos.add(k);
+            return true;
+        });
+        const pintar = () => {
+            const q = IveAgrupacion.normalizar(input.value);
+            lista.replaceChildren();
+            const agregar = (nombre, sub) => {
+                if (grupoActual && IveAgrupacion.normalizar(nombre) === grupoActual) return;
+                if (q && !IveAgrupacion.normalizar(nombre).includes(q)) return;
+                const b = iveBoton('ive-menu-item', '', () => { iveCerrarMenu(); alElegir(nombre); });
+                b.append(iveEl('span', '', nombre));
+                if (sub) b.appendChild(iveEl('small', '', sub));
+                lista.appendChild(b);
+            };
+            nombres.forEach(n => agregar(n, IVE.gruposExtra.includes(n) ? 'nuevo' : ''));
+            catalogo.forEach(n => agregar(n, 'categoría del ERP'));
+            const texto = input.value.trim().slice(0, 60);
+            if (texto && !vistos.has(IveAgrupacion.normalizar(texto)) && !nombres.some(n => IveAgrupacion.normalizar(n) === IveAgrupacion.normalizar(texto))) {
+                const b = iveBoton('ive-menu-item is-create', '', () => {
+                    iveCerrarMenu();
+                    IVE.gruposExtra.push(texto);
+                    alElegir(texto);
+                });
+                b.append(erIcono('fa-plus'), iveEl('span', '', `Crear grupo «${texto}»`));
+                lista.appendChild(b);
+            }
+            if (!lista.children.length) lista.appendChild(iveEl('p', 'ive-menu-empty', 'Escriba un nombre para crear un grupo nuevo.'));
+        };
+        input.addEventListener('input', pintar);
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter') { event.preventDefault(); lista.querySelector('button')?.click(); }
+            if (event.key === 'ArrowDown') { event.preventDefault(); lista.querySelector('button')?.focus(); }
+        });
+        lista.addEventListener('keydown', event => {
+            const items = [...lista.querySelectorAll('button')];
+            const i = items.indexOf(document.activeElement);
+            if (event.key === 'ArrowDown') { event.preventDefault(); items[Math.min(i + 1, items.length - 1)]?.focus(); }
+            if (event.key === 'ArrowUp') { event.preventDefault(); if (i <= 0) input.focus(); else items[i - 1].focus(); }
+        });
+        pintar();
+    });
+}
+
+function iveMenuConcepto(ancla, g, c) {
+    iveAbrirMenu(ancla, `«${c.concepto}» · ${erMoney(c.total)}`, menu => {
+        iveMenuItem(menu, '<i class="fas fa-arrow-right-arrow-left"></i> Mover a otro grupo…', () => {
+            iveMenuDestino(ancla, `Mover «${c.concepto}» a…`, g.clave, destino =>
+                iveAplicarCambio(IveAgrupacion.moverProcedencias(IVE.borrador?.reglas || iveConfig().reglas, c.procedencias, destino, null), `«${c.concepto}» movido a ${destino}`));
+        });
+        iveMenuItem(menu, '<i class="fas fa-object-group"></i> Unir con otro concepto…', () => iveMenuUnir(ancla, g, c));
+        if (c.reasignado) {
+            iveMenuItem(menu, '<i class="fas fa-rotate-left"></i> Restablecer a su categoría original', () =>
+                iveAplicarCambio(IveAgrupacion.restablecerProcedencias(IVE.borrador?.reglas || iveConfig().reglas, c.procedencias), `«${c.concepto}» restablecido`));
+        }
+        const proc = iveEl('div', 'ive-menu-proc');
+        proc.appendChild(iveEl('small', '', 'Procedencia en el ERP'));
+        c.procedencias.forEach(p => {
+            const fila = iveEl('div', 'ive-menu-proc-row');
+            fila.append(ivePill(p.origen), iveEl('span', '', `${p.categoria} › ${p.razon}`), iveEl('span', 'ive-menu-proc-amount', erMoney(p.importe)));
+            proc.appendChild(fila);
+        });
+        menu.appendChild(proc);
+    });
+}
+
+function iveMenuUnir(ancla, g, c) {
+    iveAbrirMenu(ancla, `Unir «${c.concepto}» con…`, menu => {
+        const input = document.createElement('input');
+        input.type = 'search'; input.placeholder = 'Buscar concepto';
+        input.setAttribute('aria-label', 'Buscar concepto destino');
+        const lista = iveEl('div', 'ive-menu-list');
+        menu.append(input, lista);
+        const pintar = () => {
+            const q = IveAgrupacion.normalizar(input.value);
+            lista.replaceChildren();
+            // Primero los conceptos del mismo grupo, luego los del resto.
+            const grupos = [g, ...IVE.resultado.egresos.grupos.filter(x => x.clave !== g.clave)];
+            grupos.forEach(grupo => grupo.conceptos.forEach(destino => {
+                if (grupo.clave === g.clave && destino.clave === c.clave) return;
+                if (q && !IveAgrupacion.normalizar(`${grupo.grupo} ${destino.concepto}`).includes(q)) return;
+                const b = iveBoton('ive-menu-item', '', () => {
+                    iveCerrarMenu();
+                    iveAplicarCambio(IveAgrupacion.moverProcedencias(IVE.borrador?.reglas || iveConfig().reglas, c.procedencias, grupo.grupo, destino.concepto),
+                        `«${c.concepto}» unido con ${grupo.grupo} › ${destino.concepto}`);
+                });
+                b.append(iveEl('span', '', destino.concepto), iveEl('small', '', grupo.grupo));
+                lista.appendChild(b);
+            }));
+            if (!lista.children.length) lista.appendChild(iveEl('p', 'ive-menu-empty', 'Sin coincidencias.'));
+        };
+        input.addEventListener('input', pintar);
+        pintar();
+    });
+}
+
+function iveMenuGrupo(ancla, g) {
+    iveAbrirMenu(ancla, `Grupo «${g.grupo}»`, menu => {
+        iveMenuItem(menu, '<i class="fas fa-i-cursor"></i> Renombrar grupo…', () => {
+            const nombre = (prompt(`Nuevo nombre para «${g.grupo}»:`, g.grupo) || '').trim().slice(0, 60);
+            if (!nombre || nombre === g.grupo) return;
+            iveAplicarCambio(IveAgrupacion.renombrarGrupo(IVE.borrador.reglas, g, nombre), `Grupo renombrado a ${nombre}`);
+        });
+        g.categorias.forEach(categoria => {
+            iveMenuItem(menu, `<i class="fas fa-folder-tree"></i> Mover toda la categoría «${escapeHtmlCfg(categoria)}» a…`, () => {
+                iveMenuDestino(ancla, `Mover la categoría «${categoria}» a…`, g.clave, destino =>
+                    iveAplicarCambio(IveAgrupacion.moverCategoria(IVE.borrador.reglas, categoria, destino), `Categoría ${categoria} movida a ${destino}`));
+            });
+        });
+    });
+}
+
+// ---------- Guardar, eliminar, predeterminado ----------
+async function iveFetchJson(url, opciones) {
+    const response = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opciones });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) { const e = new Error(data.message || 'No se pudo completar la operación'); e.status = response.status; throw e; }
+    return data;
+}
+
+async function iveRecargarEsquemas() {
+    const data = await iveFetchJson(`/api/reports/ingresos-egresos/esquemas?empresa=${encodeURIComponent(IVE.aplicados.empresa)}`, { method: 'GET' });
+    IVE.data.esquemas = data.esquemas;
+    IVE.data.esquemasDisponibles = data.esquemasDisponibles;
+}
+
+function iveTrasGuardar(esquema, mensaje) {
+    const lista = IVE.data.esquemas.filter(e => e.id !== esquema.id);
+    lista.push(esquema);
+    IVE.data.esquemas = lista.sort((a, b) => (b.predeterminado - a.predeterminado) || a.nombre.localeCompare(b.nombre, 'es'));
+    IVE.seleccion = `esquema:${esquema.id}`;
+    IVE.borrador = { id: esquema.id, version: esquema.version, nombre: esquema.nombre, reglas: [...esquema.reglas], ignoradas: [...esquema.ignoradas] };
+    IVE.sucio = false;
+    IVE.deshacer = [];
+    iveRender();
+    iveToast(mensaje, false);
+}
+
+async function iveGuardar() {
+    const b = IVE.borrador;
+    if (!b) return;
+    if (!b.id) return iveGuardarComo(true);
+    const btn = document.getElementById('ive-btn-guardar');
+    btn.disabled = true;
+    try {
+        const esquema = await iveFetchJson(`/api/reports/ingresos-egresos/esquemas/${b.id}`, {
+            method: 'PUT', body: JSON.stringify({ nombre: b.nombre, reglas: b.reglas, ignoradas: b.ignoradas, version: b.version })
+        });
+        iveTrasGuardar(esquema, `Esquema «${esquema.nombre}» guardado`);
+    } catch (error) {
+        alert(error.message);
+        if (error.status === 404) { await iveRecargarEsquemas().catch(() => {}); b.id = null; b.version = null; iveRender(); }
+    } finally {
+        iveRenderPanel();
+    }
+}
+
+async function iveGuardarComo(esNuevo = false) {
+    const b = IVE.borrador;
+    if (!b) return;
+    const sugerido = esNuevo ? (b.nombre || '').trim() : `${(b.nombre || 'Esquema').trim()} (copia)`;
+    let nombre = sugerido;
+    if (!esNuevo || !nombre) nombre = (prompt('Nombre del esquema (visible para todos los usuarios de la empresa):', sugerido || 'Vista gerencia') || '').trim();
+    if (!nombre) { document.getElementById('ive-esquema-nombre').focus(); return; }
+    try {
+        const esquema = await iveFetchJson('/api/reports/ingresos-egresos/esquemas', {
+            method: 'POST', body: JSON.stringify({ empresa: IVE.aplicados.empresa, nombre: nombre.slice(0, 60), reglas: b.reglas, ignoradas: b.ignoradas })
+        });
+        iveTrasGuardar(esquema, `Esquema «${esquema.nombre}» creado`);
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+function iveDescartar() {
+    const b = IVE.borrador;
+    if (!b) return;
+    if (IVE.sucio && !confirm('¿Descartar los cambios sin guardar?')) return;
+    const esquema = b.id ? iveEsquema(b.id) : null;
+    IVE.sucio = false;
+    IVE.deshacer = [];
+    IVE.gruposExtra = [];
+    if (esquema) {
+        IVE.borrador = { id: esquema.id, version: esquema.version, nombre: esquema.nombre, reglas: [...esquema.reglas], ignoradas: [...esquema.ignoradas] };
+        iveRender();
+    } else {
+        IVE.borrador = null;
+        iveCerrarPanel();
+        iveRender();
+    }
+}
+
+async function iveEliminarEsquema() {
+    const b = IVE.borrador;
+    if (!b?.id) return;
+    if (!confirm(`¿Eliminar el esquema «${b.nombre}»? Dejará de estar disponible para todos los usuarios de la empresa.`)) return;
+    try {
+        await iveFetchJson(`/api/reports/ingresos-egresos/esquemas/${b.id}`, { method: 'DELETE' });
+        IVE.data.esquemas = IVE.data.esquemas.filter(e => e.id !== b.id);
+        IVE.borrador = null; IVE.sucio = false; IVE.deshacer = [];
+        IVE.seleccion = 'automatica';
+        iveCerrarPanel();
+        iveRender();
+        iveToast('Esquema eliminado', false);
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+async function iveMarcarPredeterminado() {
+    const b = IVE.borrador;
+    const esquema = b?.id ? iveEsquema(b.id) : null;
+    if (!esquema) return;
+    try {
+        const data = await iveFetchJson(`/api/reports/ingresos-egresos/esquemas/${esquema.id}/predeterminado`, {
+            method: 'PUT', body: JSON.stringify({ valor: !esquema.predeterminado })
+        });
+        IVE.data.esquemas = data.esquemas;
+        iveRender();
+        iveToast(esquema.predeterminado ? 'Ya no es el predeterminado' : `«${esquema.nombre}» se abrirá por defecto`, false);
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+// ---------- Exportación ----------
+async function iveExportar(formato, btn) {
+    if (!IVE.aplicados || !IVE.data) { alert('Genere primero el reporte.'); return; }
+    const formatoValido = formato === 'pdf' ? 'pdf' : 'excel';
+    const cfg = iveConfig();
+    const cuerpo = { ...IVE.aplicados, modo: cfg.modo };
+    if (cfg.modo === 'esquema') Object.assign(cuerpo, { reglas: cfg.reglas, ignoradas: cfg.ignoradas, nombre: (cfg.nombre || '').trim() || 'Nuevo esquema', sinGuardar: IVE.sucio });
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Generando ${formatoValido === 'pdf' ? 'PDF' : 'Excel'}...`;
+    try {
+        const response = await fetch(`/api/reports/ingresos-egresos/export/${formatoValido}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo)
+        });
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.message || 'No se pudo generar el archivo');
+        }
+        const blob = await response.blob();
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        const match = (response.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)"?/i);
+        link.download = match?.[1] || `Ingresos_vs_Egresos.${formatoValido === 'pdf' ? 'pdf' : 'xlsx'}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(link.href);
+    } catch (error) {
+        console.error('Error exportando ingresos vs egresos:', error);
         alert(error.message || 'Error al exportar');
     } finally {
         btn.disabled = false;

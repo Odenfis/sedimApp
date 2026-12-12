@@ -2955,6 +2955,298 @@ async function exportarEstadoResultados(req, res, formato) {
 app.post('/api/reports/estado-resultados/export/excel', isAuthenticated, (req, res) => exportarEstadoResultados(req, res, 'excel'));
 app.post('/api/reports/estado-resultados/export/pdf', isAuthenticated, (req, res) => exportarEstadoResultados(req, res, 'pdf'));
 
+// =========== ESTADOS RESULTADOS: INGRESOS VS EGRESOS ===========
+// sp_Balance_Calculo_anterior hace `delete t_balance` y vuelve a llenarla (tabla global, sin clave
+// de sesión). Igual que con sp_Estado_Resultados: transacción + applock exclusivo + ROLLBACK.
+// Las agrupaciones personalizadas (esquemas) se guardan por empresa en dbo.IvE_Esquemas.
+const ingresosEgresos = require('./lib/ingresos-egresos-report');
+const iveAgrupacion = require('./lib/ingresos-egresos-agrupacion');
+const IVE_ERROR_SIN_TABLA = 208;          // Invalid object name: falta sql/setup_ingresos_egresos.sql
+const IVE_ERRORES_DUPLICADO = [2601, 2627];
+const IVE_SIN_TABLA_MSG = 'Para guardar agrupaciones, ejecute primero sql/setup_ingresos_egresos.sql en la base de datos.';
+
+// La misma lógica de agrupación que usa el servidor, servida al navegador.
+app.get('/js/ive-agrupacion.js', (req, res) => {
+    res.type('application/javascript');
+    res.sendFile(path.join(__dirname, 'lib', 'ingresos-egresos-agrupacion.js'));
+});
+
+async function ejecutarBalance(f) {
+    const pool = await getConnection();
+    if (!pool) throw new Error('No se pudo conectar a la base de datos');
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+    try {
+        const lock = await new sql.Request(transaction).query(`DECLARE @r int;
+            EXEC @r = sp_getapplock @Resource = 'sp_Balance_Calculo_anterior', @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction', @LockTimeout = 10000;
+            SELECT @r AS resultado`);
+        if (Number(lock.recordset[0]?.resultado) < 0) {
+            const error = new Error('El reporte está siendo generado por otro usuario. Intente nuevamente en unos segundos.');
+            error.status = 503; throw error;
+        }
+        await new sql.Request(transaction)
+            .input('empresa', sql.Int, f.empresa).input('mes', sql.Int, f.mes).input('anio', sql.Int, f.anio)
+            .execute('sp_Balance_Calculo_anterior');
+        const result = await new sql.Request(transaction).input('empresa', sql.Int, f.empresa)
+            .query('SELECT Estado, Categoria, Razon, Monto FROM t_balance WHERE empresa = @empresa');
+        return result.recordset;
+    } finally {
+        try { await transaction.rollback(); } catch (rollbackError) { console.error('Rollback ingresos vs egresos:', rollbackError.message); }
+    }
+}
+
+function iveAutorizar(req, res, empresa) {
+    if (!tienePermiso(req, 'estados_resultados')) { res.status(403).json({ message: 'Sin permisos' }); return null; }
+    if (!empresa) { res.status(400).json({ message: 'Seleccione una empresa' }); return null; }
+    return exigirEmpresa(req, res, empresa, 'tabla200_numero');
+}
+
+function iveError(res, error, contexto) {
+    if (error.number === IVE_ERROR_SIN_TABLA) return res.status(503).json({ message: IVE_SIN_TABLA_MSG, sinTabla: true });
+    if (IVE_ERRORES_DUPLICADO.includes(error.number)) return res.status(409).json({ message: 'Ya existe un esquema activo con ese nombre para esta empresa.' });
+    if (!error.status) console.error(contexto, error);
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'Error en Ingresos VS Egresos' });
+}
+
+function iveNombreUsuario(req) {
+    const user = usuarioActual(req) || {};
+    return String(user.nombre || user.usuario || 'Usuario').slice(0, 100);
+}
+
+function iveNombreEsquema(value) {
+    const nombre = iveAgrupacion.limpiar(value);
+    if (!nombre) { const e = new Error('Escriba un nombre para el esquema'); e.status = 400; throw e; }
+    if (nombre.length > 60) { const e = new Error('El nombre del esquema admite como máximo 60 caracteres'); e.status = 400; throw e; }
+    return nombre;
+}
+
+function iveEsquemaDesdeFila(row) {
+    let configuracion = { reglas: [], ignoradas: [] };
+    try { configuracion = iveAgrupacion.validarConfiguracion(JSON.parse(row.reglas)); }
+    catch (e) { console.error(`Esquema ${row.id} con reglas inválidas; se muestra vacío:`, e.message); }
+    return {
+        id: row.id, empresa: row.empresa, nombre: row.nombre, predeterminado: Boolean(row.es_predeterminado),
+        version: row.version, reglas: configuracion.reglas, ignoradas: configuracion.ignoradas,
+        creadoPor: row.creado_por, creadoEn: row.creado_en, actualizadoPor: row.actualizado_por, actualizadoEn: row.actualizado_en
+    };
+}
+
+const IVE_COLUMNAS = 'id, empresa, nombre, reglas, es_predeterminado, version, creado_por, creado_en, actualizado_por, actualizado_en';
+
+async function iveListarEsquemas(empresa) {
+    const pool = await getConnection();
+    try {
+        const result = await pool.request().input('empresa', sql.Int, empresa)
+            .query(`SELECT ${IVE_COLUMNAS} FROM dbo.IvE_Esquemas WHERE empresa = @empresa AND activo = 1
+                    ORDER BY es_predeterminado DESC, nombre`);
+        return { disponible: true, esquemas: result.recordset.map(iveEsquemaDesdeFila) };
+    } catch (e) {
+        if (e.number === IVE_ERROR_SIN_TABLA) return { disponible: false, esquemas: [] };
+        throw e;
+    }
+}
+
+// Carga un esquema activo y verifica que su empresa esté autorizada para el usuario.
+async function iveEsquemaAutorizado(req, res, id) {
+    const idNum = Number(id);
+    if (!Number.isInteger(idNum) || idNum <= 0) { res.status(400).json({ message: 'Esquema no válido' }); return null; }
+    if (!tienePermiso(req, 'estados_resultados')) { res.status(403).json({ message: 'Sin permisos' }); return null; }
+    const pool = await getConnection();
+    const result = await pool.request().input('id', sql.Int, idNum)
+        .query(`SELECT ${IVE_COLUMNAS} FROM dbo.IvE_Esquemas WHERE id = @id AND activo = 1`);
+    const row = result.recordset[0];
+    if (!row) { res.status(404).json({ message: 'El esquema no existe o fue eliminado' }); return null; }
+    if (!iveAutorizar(req, res, row.empresa)) return null;
+    return row;
+}
+
+async function iveCatalogoGrupos() {
+    try {
+        const pool = await getConnection();
+        const result = await pool.request()
+            .query('SELECT RTRIM(c_describe) AS nombre FROM Tablas WHERE n_codtabla = 49 ORDER BY c_describe');
+        return result.recordset.map(r => r.nombre).filter(Boolean);
+    } catch (e) {
+        console.error('No se pudo leer el catálogo de categorías (Tablas 49):', e.message);
+        return [];
+    }
+}
+
+app.post('/api/reports/ingresos-egresos', isAuthenticated, async (req, res) => {
+    const empresa = iveAutorizar(req, res, req.body?.empresa);
+    if (!empresa) return;
+    try {
+        const f = ingresosEgresos.validarFiltros(req.body);
+        const [rows, esquemas, catalogo] = await Promise.all([ejecutarBalance(f), iveListarEsquemas(f.empresa), iveCatalogoGrupos()]);
+        const report = ingresosEgresos.buildReporte(rows, { modo: 'automatica' }, {
+            empresa: empresa.nombre_visible || empresa.nombre_ventas, empresaId: f.empresa, mes: f.mes, anio: f.anio
+        });
+        res.json({
+            ...ingresosEgresos.respuestaVista(report),
+            esquemas: esquemas.esquemas, esquemasDisponibles: esquemas.disponible,
+            catalogo, puedeMarcarPredeterminado: esAdministrador(usuarioActual(req))
+        });
+    } catch (e) {
+        iveError(res, e, 'Error en ingresos vs egresos:');
+    }
+});
+
+app.get('/api/reports/ingresos-egresos/esquemas', isAuthenticated, async (req, res) => {
+    const empresa = iveAutorizar(req, res, req.query.empresa);
+    if (!empresa) return;
+    try {
+        const r = await iveListarEsquemas(Number(empresa.tabla200_numero));
+        res.json({ esquemas: r.esquemas, esquemasDisponibles: r.disponible });
+    } catch (e) {
+        iveError(res, e, 'Error listando esquemas de ingresos vs egresos:');
+    }
+});
+
+app.post('/api/reports/ingresos-egresos/esquemas', isAuthenticated, async (req, res) => {
+    const empresa = iveAutorizar(req, res, req.body?.empresa);
+    if (!empresa) return;
+    try {
+        const nombre = iveNombreEsquema(req.body.nombre);
+        const configuracion = iveAgrupacion.validarConfiguracion(req.body);
+        const pool = await getConnection();
+        const result = await pool.request()
+            .input('empresa', sql.Int, Number(empresa.tabla200_numero))
+            .input('nombre', sql.NVarChar(60), nombre)
+            .input('reglas', sql.NVarChar(sql.MAX), JSON.stringify(configuracion))
+            .input('usuario', sql.NVarChar(100), iveNombreUsuario(req))
+            .query(`INSERT INTO dbo.IvE_Esquemas (empresa, nombre, reglas, creado_por)
+                    OUTPUT INSERTED.id, INSERTED.empresa, INSERTED.nombre, INSERTED.reglas, INSERTED.es_predeterminado,
+                           INSERTED.version, INSERTED.creado_por, INSERTED.creado_en, INSERTED.actualizado_por, INSERTED.actualizado_en
+                    VALUES (@empresa, @nombre, @reglas, @usuario)`);
+        res.status(201).json(iveEsquemaDesdeFila(result.recordset[0]));
+    } catch (e) {
+        iveError(res, e, 'Error creando esquema de ingresos vs egresos:');
+    }
+});
+
+app.put('/api/reports/ingresos-egresos/esquemas/:id', isAuthenticated, async (req, res) => {
+    try {
+        const actual = await iveEsquemaAutorizado(req, res, req.params.id);
+        if (!actual) return;
+        const nombre = iveNombreEsquema(req.body?.nombre ?? actual.nombre);
+        const configuracion = iveAgrupacion.validarConfiguracion(req.body);
+        const version = Number(req.body?.version);
+        if (!Number.isInteger(version)) return res.status(400).json({ message: 'Falta la versión del esquema' });
+        const pool = await getConnection();
+        const result = await pool.request()
+            .input('id', sql.Int, actual.id).input('version', sql.Int, version)
+            .input('nombre', sql.NVarChar(60), nombre)
+            .input('reglas', sql.NVarChar(sql.MAX), JSON.stringify(configuracion))
+            .input('usuario', sql.NVarChar(100), iveNombreUsuario(req))
+            .query(`UPDATE dbo.IvE_Esquemas
+                    SET nombre = @nombre, reglas = @reglas, version = version + 1,
+                        actualizado_por = @usuario, actualizado_en = SYSUTCDATETIME()
+                    OUTPUT INSERTED.id, INSERTED.empresa, INSERTED.nombre, INSERTED.reglas, INSERTED.es_predeterminado,
+                           INSERTED.version, INSERTED.creado_por, INSERTED.creado_en, INSERTED.actualizado_por, INSERTED.actualizado_en
+                    WHERE id = @id AND activo = 1 AND version = @version`);
+        if (!result.recordset.length) {
+            return res.status(409).json({ message: `Otro usuario modificó este esquema (${actual.actualizado_por || actual.creado_por || 'otro usuario'}). Recargue para ver la última versión o guarde sus cambios con otro nombre.` });
+        }
+        res.json(iveEsquemaDesdeFila(result.recordset[0]));
+    } catch (e) {
+        iveError(res, e, 'Error actualizando esquema de ingresos vs egresos:');
+    }
+});
+
+app.delete('/api/reports/ingresos-egresos/esquemas/:id', isAuthenticated, async (req, res) => {
+    try {
+        const actual = await iveEsquemaAutorizado(req, res, req.params.id);
+        if (!actual) return;
+        const pool = await getConnection();
+        await pool.request().input('id', sql.Int, actual.id).input('usuario', sql.NVarChar(100), iveNombreUsuario(req))
+            .query(`UPDATE dbo.IvE_Esquemas
+                    SET activo = 0, es_predeterminado = 0, version = version + 1, actualizado_por = @usuario, actualizado_en = SYSUTCDATETIME()
+                    WHERE id = @id AND activo = 1`);
+        res.json({ ok: true });
+    } catch (e) {
+        iveError(res, e, 'Error eliminando esquema de ingresos vs egresos:');
+    }
+});
+
+// Solo el Administrador decide qué esquema se abre por defecto en cada empresa.
+app.put('/api/reports/ingresos-egresos/esquemas/:id/predeterminado', isAuthenticated, async (req, res) => {
+    try {
+        if (!esAdministrador(usuarioActual(req))) return res.status(403).json({ message: 'Solo el Administrador puede marcar el esquema predeterminado' });
+        const actual = await iveEsquemaAutorizado(req, res, req.params.id);
+        if (!actual) return;
+        const valor = req.body?.valor !== false;
+        const pool = await getConnection();
+        const transaction = new sql.Transaction(pool);
+        await transaction.begin();
+        try {
+            await new sql.Request(transaction).input('empresa', sql.Int, actual.empresa)
+                .query('UPDATE dbo.IvE_Esquemas SET es_predeterminado = 0 WHERE empresa = @empresa AND es_predeterminado = 1');
+            if (valor) {
+                await new sql.Request(transaction).input('id', sql.Int, actual.id)
+                    .query('UPDATE dbo.IvE_Esquemas SET es_predeterminado = 1 WHERE id = @id AND activo = 1');
+            }
+            await transaction.commit();
+        } catch (e) {
+            try { await transaction.rollback(); } catch (_) { /* la transacción ya terminó */ }
+            throw e;
+        }
+        const r = await iveListarEsquemas(actual.empresa);
+        res.json({ esquemas: r.esquemas });
+    } catch (e) {
+        iveError(res, e, 'Error marcando esquema predeterminado:');
+    }
+});
+
+// La exportación vuelve a ejecutar el SP y aplica la agrupación en el servidor: la de un esquema
+// guardado (esquemaId) o la que el usuario está editando y aún no guardó (reglas en el cuerpo).
+async function iveAgrupacionExportacion(req, res, empresaId) {
+    const body = req.body || {};
+    const modo = ['original', 'automatica', 'esquema'].includes(body.modo) ? body.modo : 'automatica';
+    if (modo !== 'esquema') return { modo };
+    if (Array.isArray(body.reglas)) {
+        const configuracion = iveAgrupacion.validarConfiguracion(body);
+        const nombre = iveAgrupacion.limpiar(body.nombre).slice(0, 60) || 'Esquema sin nombre';
+        return { modo, reglas: configuracion.reglas, nombre, sinGuardar: Boolean(body.sinGuardar) };
+    }
+    const fila = await iveEsquemaAutorizado(req, res, body.esquemaId);
+    if (!fila) return null;
+    if (Number(fila.empresa) !== Number(empresaId)) { res.status(400).json({ message: 'El esquema pertenece a otra empresa' }); return null; }
+    const esquema = iveEsquemaDesdeFila(fila);
+    return { modo, reglas: esquema.reglas, nombre: esquema.nombre };
+}
+
+async function exportarIngresosEgresos(req, res, formato) {
+    const empresa = iveAutorizar(req, res, req.body?.empresa);
+    if (!empresa) return;
+    try {
+        const f = ingresosEgresos.validarFiltros(req.body);
+        const agrupacion = await iveAgrupacionExportacion(req, res, f.empresa);
+        if (!agrupacion) return;
+        const rows = await ejecutarBalance(f);
+        const report = ingresosEgresos.buildReporte(rows, agrupacion, {
+            empresa: empresa.nombre_visible || empresa.nombre_ventas, empresaId: f.empresa, mes: f.mes, anio: f.anio,
+            generadoPor: iveNombreUsuario(req)
+        });
+        const charts = await ingresosEgresos.createCharts(report);
+        const isExcel = formato === 'excel';
+        const buffer = isExcel
+            ? await ingresosEgresos.createExcelBuffer(report, charts)
+            : await ingresosEgresos.createPdfBuffer(report, charts);
+        res.setHeader('Content-Type', isExcel
+            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            : 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${ingresosEgresos.reportFilename(report, isExcel ? 'xlsx' : 'pdf')}"`);
+        res.setHeader('Content-Length', buffer.length);
+        res.send(Buffer.from(buffer));
+    } catch (e) {
+        iveError(res, e, `Error exportando ingresos vs egresos a ${formato}:`);
+    }
+}
+
+app.post('/api/reports/ingresos-egresos/export/excel', isAuthenticated, (req, res) => exportarIngresosEgresos(req, res, 'excel'));
+app.post('/api/reports/ingresos-egresos/export/pdf', isAuthenticated, (req, res) => exportarIngresosEgresos(req, res, 'pdf'));
+
 // =========== REPORTE: COMPARATIVO BANCO VS EFECTIVO ===========
 const CBC_MAX_DIAS = 366;
 const CBC_TIPO_DOC = `CASE

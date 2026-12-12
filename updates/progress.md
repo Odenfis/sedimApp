@@ -98,6 +98,8 @@ en la carpeta `public/`.
 | `Actualizaciones_ERP` | Historial del Configurador de Actualizaciones (enlace Drive, SHA256, nota, activo) |
 | `Empresas_Acceso` | Catálogo de equivalencias empresariales para el alcance web (productos, caja y ventas). |
 | `Usuarios_Empresas` | Relación activa entre usuarios y las empresas que pueden consultar u operar. |
+| `t_balance` | Salida de `sp_Balance_Calculo_anterior` (empresa, Estado, Categoria, Razon, Monto). Tabla global que la web solo lee dentro de una transacción con ROLLBACK |
+| `IvE_Esquemas` | Esquemas de agrupación de Ingresos VS Egresos por empresa (`reglas` JSON, predeterminado, `version` para concurrencia). Creada el 11/12/2026 con `sql/setup_ingresos_egresos.sql` |
 
 ### Store procedures
 
@@ -108,6 +110,7 @@ en la carpeta `public/`.
 | `sp_aud_CorrigeCarga` | Auditoría: corrección de carga |
 | `sp_aud_NumFactura` | Auditoría: subida a la nube (validación de numeración por empresa/turno) |
 | `sp_Ventas_estadistica` | Reporte: estadística de ventas por tipo de cobro (empresa, turno, fecha) |
+| `sp_Balance_Calculo_anterior` | Ingresos VS Egresos (`@empresa` = `tabla200_numero`, `@mes`, `@anio`): hace `delete t_balance` y la llena con Ingresos Caja/Banco (Venta) y Egresos Caja/Banco por categoría y razón. La web lo ejecuta en transacción con `sp_getapplock` + ROLLBACK |
 | `sp_Estado_Resultados` | Estado de resultados mensual (`@empresa` = `tabla200_numero`, `@mes`, `@anio`); llena `t_estadoResultados`, `Estado_Resultados` y `R_Estado_Resultado` (resumen). La web lo ejecuta en transacción con `sp_getapplock` + ROLLBACK |
 
 ---
@@ -136,6 +139,7 @@ en la carpeta `public/`.
 | **Reportes — Estadística de Venta** | `GET /api/reports/ventas-estadistica`, `GET /api/reports/ventas-estadistica/rango`, `POST /api/reports/ventas-estadistica/export/excel`, `POST /api/reports/ventas-estadistica/export/pdf` | ✅ Implementado con alcance por empresa |
 | **Reportes — Ventas por Tipo de Mesa** | `POST /api/reports/ventas-mesas`, `/detalle`, `/horas`, `/export/excel`, `/export/pdf` | ✅ Implementado con alcance por empresa; pestaña Análisis por horas |
 | **Estados Resultados — Estado Resultados Restaurante** | `POST /api/reports/estado-resultados`, `/export/excel`, `/export/pdf` | ✅ v1 (Resumen de resultados); permiso `estados_resultados` + alcance por empresa |
+| **Estados Resultados — Ingresos VS Egresos** | `POST /api/reports/ingresos-egresos`, `/export/excel`, `/export/pdf`; CRUD `/api/reports/ingresos-egresos/esquemas` (+ `/:id/predeterminado`) | ✅ Implementado; agrupaciones personalizables por empresa; tabla `IvE_Esquemas` creada en Azure SQL (11/12/2026) |
 
 ---
 
@@ -1293,6 +1297,134 @@ en la carpeta `public/`.
 
 ---
 
+**11/12/2026** — Nuevo reporte "Estados Resultados" › "Ingresos VS Egresos" con agrupaciones personalizables
+
+- **Pedido**: reemplazar las tablas dinámicas que el cliente arma a mano sobre `t_balance`
+  (archivo `t_balanceAnterior.xlsx`, hojas Dinámica 1 y 3). El reporte mantiene la lectura VS y
+  une los egresos de Caja y de Banco por categoría, sin perder la etiqueta de origen. El usuario
+  puede definir y guardar sus propias equivalencias.
+- **Hallazgos en BD** (solo lectura):
+  - `sp_Balance_Calculo_anterior` hace `delete t_balance`, que es una tabla global.
+  - Todo lo bancario que no es pago a proveedor cae en la categoría literal **CtaBancos**.
+  - En `Tablas` 27 (clases bancarias), `conversion = 0` en todas las filas: no hay ningún vínculo con
+    las categorías de `Tablas` 49. Por eso AFP, CTS, Sueldos ESSALUD, Sunat Igv, etc. no se unían.
+  - Las razones difieren en mayúsculas (`sueldos operativos` / `Sueldos Operativos`).
+- **Ejecución**: igual que Estado Resultados.
+  - Transacción con `sp_getapplock` exclusivo de 10 s, lectura de `t_balance` filtrada por empresa
+    y **ROLLBACK**. El SP no se modificó.
+  - Responde 503 si el lock está ocupado.
+- **Agrupación** (`lib/ingresos-egresos-agrupacion.js`, módulo isomórfico):
+  - El servidor lo usa con `require` y el navegador lo carga como `/js/ive-agrupacion.js`, así la
+    pantalla y las exportaciones agrupan igual.
+  - Modos:
+    - **Original del ERP**: Caja y Banco por separado.
+    - **Automática**: une Caja y Banco por categoría y razón, sin distinguir mayúsculas ni tildes.
+    - **Esquema**: la automática más las reglas del usuario.
+  - Cada regla tiene la forma `origen? + categoría + razón? → grupo (+ concepto)`. La regla de razón
+    gana a la de categoría completa, y la de origen concreto a la de "ambos". Si se indica concepto,
+    se fusiona con un concepto existente.
+  - Invariante: agrupar nunca cambia los totales. Hay una prueba con 40 combinaciones aleatorias de reglas.
+  - **Sugerencias automáticas**: los destinos son los grupos del mes más el catálogo `Tablas` 49.
+    - Razón que se llama igual que otro grupo: Gerardo › Sueldos → Sueldos.
+    - Razón que empieza con el nombre de un grupo: Sueldos ESSALUD → Sueldos, Sunat Igv → Sunat,
+      Comision Tarjeta IZIPAY → Comision Tarjetas.
+    - Diccionario de planilla y financieros: AFP, CTS, Liquidación, Adelantos → Sueldos;
+      Gas Finan → Gastos Financieros.
+    - En Cocineria 11/2026 se sugieren 20 equivalencias: 15 de las 19 razones de CtaBancos más
+      Gerardo/Oficina › Sueldos, entre otras.
+- **Esquemas** (tabla nueva `IvE_Esquemas`, script `sql/setup_ingresos_egresos.sql`):
+  - Son por empresa, compartidos y con nombre. Los guarda cualquier usuario con `estados_resultados`;
+    solo el Administrador marca el predeterminado, que es el que se abre por defecto.
+  - Concurrencia optimista con `version`: si otro usuario guardó antes, responde 409.
+  - Índices únicos filtrados: un nombre activo y un solo predeterminado por empresa. `CHECK ISJSON`.
+    La baja es lógica.
+  - Si la tabla aún no existe, el reporte y las exportaciones funcionan igual y el guardado responde
+    503 con instrucciones.
+- **Vista**:
+  - Filtros Empresa / Mes / Año / Agrupación.
+  - Hero con un badge Superávit/Déficit y la cobertura (Ingresos ÷ Egresos).
+  - **Marcador VS**: tarjetas de Ingresos y Egresos con el desglose Caja/Banco, más el resultado y
+    los netos por origen. Usa container queries: 3 columnas, luego 2 + 1 y en celular apilado.
+  - Aviso "N razones bancarias siguen en CtaBancos".
+  - Gráficas **Balanza VS** y **¿En qué se va el dinero?** (Top 10 apilado por Caja/Banco).
+  - **Tabla**:
+    - columnas Grupo/Concepto × Caja/Banco/Total/% sección, con grupos contraíbles;
+    - pills de origen (Caja ámbar, Banco azul) e ícono de reasignado con la procedencia en un tooltip;
+    - búsqueda, orden y "⋯ Mover/Unir" directamente desde la fila.
+  - **Panel "Personalizar"**:
+    - es un drawer: en pantallas de 1500 px o más el reporte sigue visible al lado; en pantallas
+      menores aparece con un fondo oscurecido;
+    - pestañas Sugerencias (aceptar, ignorar u otro destino), Grupos (arrastrar y soltar, menú
+      "Mover a…" accesible y táctil, unir conceptos, renombrar, mover una categoría completa, grupo
+      nuevo) y Reglas (en lenguaje natural, con el aviso "sin movimientos este mes");
+    - deshacer con toast y Ctrl/Cmd+Z, garantía visible de totales intactos y aviso `beforeunload`
+      si hay cambios sin guardar.
+- **Exportación** (`lib/ingresos-egresos-report.js`): exporta la agrupación en pantalla, incluso si
+  todavía no está guardada.
+  - **Excel**:
+    - hoja con el resumen VS y la tabla Caja/Banco/Total; los conceptos tienen `outlineLevel` para
+      contraerse como en una tabla dinámica, y se incluye la procedencia de lo reasignado;
+    - hoja de Gráficas;
+    - hoja **Detalle** plana con autofiltro (Origen, Categoría/Razón ERP, Grupo, Concepto, Importe),
+      lista para una tabla dinámica propia;
+    - hoja **Agrupación** con las reglas aplicadas.
+  - **PDF**:
+    - portada con el marcador VS y las 2 gráficas;
+    - tabla paginada con pills Caja/Banco;
+    - pie con el esquema y el usuario.
+- **Verificación**:
+  - `npm test`: 81/81, con 18 pruebas nuevas y el fixture `test/fixtures/t-balance-cocineria.json`
+    (las 150 filas del Excel de referencia). `node --check` y `git diff --check` sin errores.
+  - Conciliación con Azure SQL: Cocineria 11/2026 devolvió exactamente lo mismo que la Dinámica 1
+    (81,778.68 / 248,071.92 / −100,912.92 / −231,819.16 / **−2,881.48**).
+  - Tres peticiones simultáneas (Cocineria, Mar Picante y Abruzzo) devolvieron cada una sus datos, y
+    `t_balance` quedó intacta (150 filas, −2,881.48).
+  - HTTP con token simulado:
+    - sin sesión → 401;
+    - sin permiso o empresa no asignada → 403, también en exportaciones y esquemas;
+    - año futuro o mes inválido → 400;
+    - regla inválida → 400;
+    - predeterminado sin ser Administrador → 403;
+    - guardar sin tabla → 503.
+  - Excel y PDF generados por HTTP con un esquema en borrador. Sueldos une Caja + Banco
+    (S/ 101,229.10) y los totales no cambian.
+  - `sql/setup_ingresos_egresos.sql` se ejecutó dos veces dentro de una transacción con ROLLBACK:
+    - funciona y es re-ejecutable;
+    - rechaza nombres duplicados (2601), JSON inválido (547) y un segundo predeterminado (2601);
+    - con una `version` vieja actualiza 0 filas;
+    - tras el ROLLBACK la tabla no existe.
+  - Chrome headless (CDP) con el dashboard real y token simulado:
+    - 1440 y 1600 px (con el panel), 1024 px oscuro y 390 px oscuro, sin desbordamiento horizontal ni
+      errores de consola;
+    - flujo ignorar → deshacer → aceptar → mover categoría → descartar verificado.
+- **Activación (11/12/2026)**: `sql/setup_ingresos_egresos.sql` se ejecutó en Azure SQL. Se crearon
+  `IvE_Esquemas`, `PK` y los índices filtrados `UX_IvE_Esquemas_nombre` y `UX_IvE_Esquemas_predeterminado`.
+  - Prueba por HTTP con token simulado:
+    - crear (201);
+    - nombre duplicado (409);
+    - actualizar con versión vigente (200) y con versión vieja (409 "Otro usuario modificó…");
+    - predeterminado como Supervisor (403) y como Administrador (200);
+    - el reporte lista el esquema con `predeterminado` y sus `ignoradas`;
+    - exportar por `esquemaId` (200);
+    - eliminar (200);
+    - editar, borrar o exportar con el esquema de una empresa no asignada (403).
+  - Prueba en el dashboard (Chrome headless): aceptar las 20 sugerencias → Guardar como (versión 1)
+    → mover Gerardo → Guardar (versión 2) → marcar ★ predeterminado → eliminar, sin errores de consola.
+  - Las filas de prueba (`__prueba_claude*`) se borraron físicamente al terminar: la tabla quedó vacía.
+- **Pendiente**:
+  - Probar la edición concurrente desde dos navegadores con sesiones reales.
+  - Conformidad del cliente.
+  - A futuro, estas equivalencias podrían alimentar `Tablas(27).conversion` en el ERP.
+- Archivos:
+  - nuevos: `lib/ingresos-egresos-agrupacion.js`, `lib/ingresos-egresos-report.js`,
+    `sql/setup_ingresos_egresos.sql`, `test/ingresos-egresos-agrupacion.test.js`,
+    `test/ingresos-egresos-report.test.js`, `test/fixtures/t-balance-cocineria.json`;
+  - modificados: `server.js`, `public/dashboard.html`, `public/script.js`, `public/style.css`
+    (`?v=20261211`), `updates/progress.md`.
+- Estado: ✅ implementación, script SQL ejecutado y validación con datos reales / ⏳ despliegue y conformidad del cliente
+
+---
+
 ## 7. Próximos pasos
 
 1. Ejecutar `sql/setup_roles_empresa.sql` en Azure SQL y conservar su salida como evidencia de migración.
@@ -1312,6 +1444,10 @@ en la carpeta `public/`.
 9. Probar la pestaña "Análisis por horas" dentro del dashboard con una sesión real y revisar con el
    cliente la lectura de los indicadores (por ejemplo, Cocineria: el 50% de las mesas de la mañana ya no
    reabre desde las 15:00).
+10. Desplegar Ingresos VS Egresos reiniciando el servidor, por los endpoints nuevos y la ruta
+    `/js/ive-agrupacion.js`. La tabla `IvE_Esquemas` ya existe en Azure SQL desde el 11/12/2026.
+    Después, crear con el cliente el esquema predeterminado de cada empresa (por ejemplo, aceptando
+    las sugerencias de CtaBancos).
 
 ---
 
@@ -1322,9 +1458,9 @@ en la carpeta `public/`.
   a Azure SQL; el backend lee de BD vía `/api/structure`.
 - La autenticación usa sesiones en memoria (no persistidas): reiniciar el servidor
   cierra todas las sesiones; considerar `connect-session-store` para producción.
-- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas) y Estado de Resultados; aún no
+- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados e Ingresos VS Egresos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, hoy `20261207`): al
-  modificar cualquiera de los dos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `20261211`):
+  al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.
