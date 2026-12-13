@@ -2523,11 +2523,16 @@ async function cargarEstadisticaVentas() {
     }
 }
 
+// Tipos de cobro que cuentan como EFECTIVO: 0 Efectivo y 11 Adelanto Nota Venta (ventas sin
+// documento, no se abonan a banco). Mantener en sincronía con lib/ventas-estadistica-report.js.
+const VE_TIPOS_EFECTIVO = [0, 11];
+const veEsEfectivo = r => VE_TIPOS_EFECTIVO.includes(Number(r.tipo));
+
 function renderKPIsVentas(data, totalGeneral) {
     let efectivo = 0, depositos = 0;
     data.forEach(r => {
         const soles = parseFloat(r.Soles) || 0;
-        if (r.tipo === 0) efectivo = soles;
+        if (veEsEfectivo(r)) efectivo += soles;
         else depositos += soles;
     });
     const total = efectivo + depositos;
@@ -2633,7 +2638,7 @@ function renderChartsVentas(data, diario) {
     });
 
     const total = valores.reduce((a, b) => a + b, 0);
-    const efectivoVal = data.filter(r => r.tipo === 0).reduce((s, r) => s + (parseFloat(r.Soles) || 0), 0);
+    const efectivoVal = data.filter(veEsEfectivo).reduce((s, r) => s + (parseFloat(r.Soles) || 0), 0);
     const depositoVal = total - efectivoVal;
     const efectivoPct = total > 0 ? (efectivoVal / total) * 100 : 0;
     const depositoPct = total > 0 ? (depositoVal / total) * 100 : 0;

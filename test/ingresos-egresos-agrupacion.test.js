@@ -38,6 +38,19 @@ test('los ingresos se agrupan por razón (Venta) con Caja y Banco en columnas', 
     assert.deepEqual(venta.conceptos[0].origenes, ['BANCO', 'CAJA']);
 });
 
+test('ventas sin documento (Notas de Venta) suman a Caja como grupo propio de ingresos', () => {
+    const filas = FILAS.concat([{ empresa: 2, Estado: '1.Ingresos Caja     ', Categoria: 'Caja', Razon: 'Ventas sin documento (Notas de Venta)', Monto: 1279.2 }]);
+    const r = A.aplicarAgrupacion(A.construirBase(filas), { modo: 'automatica' });
+    assert.deepEqual(r.kpis.ingresos, { caja: 83057.88, banco: 248071.92, total: 331129.8 });
+    assert.equal(r.kpis.resultado, -1602.28);
+    assert.equal(r.ingresos.grupos.length, 2);
+    const nv = r.ingresos.grupos.find(g => g.grupo === 'Ventas sin documento (Notas de Venta)');
+    assert.deepEqual([nv.caja, nv.banco, nv.total], [1279.2, 0, 1279.2]);
+    assert.equal(sumaGrupos(r.ingresos), 331129.8);
+    // Los egresos no cambian.
+    assert.equal(sumaGrupos(r.egresos), 332732.08);
+});
+
 test('modo automático une Caja y Banco por categoría y razón, sin importar mayúsculas', () => {
     const r = A.aplicarAgrupacion(lineas(), { modo: 'automatica' });
     const almacen = grupo(r, 'almacen');

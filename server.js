@@ -6,7 +6,7 @@ const fs = require('fs');
 const ExcelJS = require('exceljs');
 const { getConnection, sql } = require('./db');
 const {
-    normalizeReport, createCharts, createExcelBuffer, createPdfBuffer, reportFilename
+    normalizeReport, createCharts, createExcelBuffer, createPdfBuffer, reportFilename, etiquetaTipoCobro
 } = require('./lib/ventas-estadistica-report');
 const bancoComparativo = require('./lib/cargos-banco-comparativo-report');
 const { resolveComparativoEmpresa, displayComparativoEmpresa } = require('./lib/cargos-banco-comparativo-scope');
@@ -2589,9 +2589,10 @@ async function obtenerEstadisticaVentas(filtros) {
                 const soles = Number(row.Soles) || 0;
                 totalDia += soles;
                 const key = Number(row.tipo);
-                const current = acumulado.get(key) || { tipo: key, tDeposito: row.tDeposito, Soles: 0 };
+                const tDeposito = etiquetaTipoCobro(key, row.tDeposito);
+                const current = acumulado.get(key) || { tipo: key, tDeposito, Soles: 0 };
                 current.Soles += soles;
-                if (!current.tDeposito && row.tDeposito) current.tDeposito = row.tDeposito;
+                if (!current.tDeposito && tDeposito) current.tDeposito = tDeposito;
                 acumulado.set(key, current);
             });
         }

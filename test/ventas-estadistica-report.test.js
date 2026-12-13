@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const ExcelJS = require('exceljs');
 const {
-    normalizeReport, createCharts, createExcelBuffer, createPdfBuffer, reportFilename
+    normalizeReport, createCharts, createExcelBuffer, createPdfBuffer, reportFilename,
+    esTipoEfectivo, etiquetaTipoCobro
 } = require('../lib/ventas-estadistica-report');
 
 function sampleReport(overrides = {}) {
@@ -30,6 +31,24 @@ test('normaliza, ordena y reconcilia los totales del reporte', () => {
     assert.equal(report.tiposCobro[0].tipoCobro, 'Efectivo');
     assert.equal(report.tiposCobro.reduce((sum, row) => sum + row.porcentaje, 0), 1);
     assert.equal(reportFilename(report, 'xlsx'), 'EstadisticaVenta_Cocineria_2026-08-01_2026-08-03.xlsx');
+});
+
+test('Adelanto Nota Venta (tipo 11) suma en efectivo como venta sin documento', () => {
+    assert.equal(esTipoEfectivo(0), true);
+    assert.equal(esTipoEfectivo('11'), true);
+    assert.equal(esTipoEfectivo(1), false);
+    assert.equal(etiquetaTipoCobro(11, 'Adelanto Nota Venta'), 'Ventas sin documento (Notas de Venta)');
+    assert.equal(etiquetaTipoCobro(3, 'Yape'), 'Yape');
+    const report = sampleReport({
+        tiposCobro: [
+            { tipo: 0, tDeposito: 'Efectivo', Soles: 81778.68 },
+            { tipo: 1, tDeposito: 'Niubiz', Soles: 183916.72 },
+            { tipo: 11, tDeposito: etiquetaTipoCobro(11, 'Adelanto Nota Venta'), Soles: 1279.20 }
+        ]
+    });
+    assert.equal(Math.round(report.resumen.efectivo * 100) / 100, 83057.88);
+    assert.equal(Math.round(report.resumen.depositos * 100) / 100, 183916.72);
+    assert.ok(report.tiposCobro.some(r => r.tipoCobro === 'Ventas sin documento (Notas de Venta)'));
 });
 
 test('genera graficas PNG, Excel legible y PDF valido', async () => {
