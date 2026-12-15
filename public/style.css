@@ -3522,3 +3522,12 @@ form label {
     .ive-legend { padding: 8px 10px 0; }
     .ive-row-action { margin-left: 4px; padding: 1px 5px; }
 }
+
+/* Reingreso de sesión: por encima del panel de Ingresos VS Egresos (z-index 1200). */
+#modal-reingreso { z-index: 1300; }
+#modal-reingreso .reingreso-content { width: min(400px, calc(100vw - 32px)); margin: max(24px, 12vh) auto; }
+#modal-reingreso h2 i { color: var(--accent); margin-right: 6px; }
+#modal-reingreso input[readonly] { opacity: .75; }
+.reingreso-texto { margin: 0; font-size: .9rem; color: var(--text-secondary); }
+.reingreso-error { margin: 0; font-size: .88rem; color: var(--red-status); }
+.reingreso-error[hidden] { display: none; }

@@ -27,6 +27,9 @@ let debounceReceta;
 let spPage = 1;
 let spDebounceTimer;
 
+// Usuario de la sesión actual (se llena al cargar /api/session y al volver a iniciar sesión)
+let USUARIO_ACTUAL = null;
+
 
 // ==========================================
 //  INICIO
@@ -106,6 +109,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         else {
             const data = await res.json();
             const user = data.user;
+            USUARIO_ACTUAL = user;
             try { mostrarUsuarioSidebar(user); } catch (errUsuario) { console.warn('No se pudo mostrar el usuario en el sidebar', errUsuario); }
             aplicarPermisos(user.permisos, user.rol);
             aplicarAlcanceEmpresas(user.empresas || []);
@@ -466,6 +470,79 @@ function updateIcon(theme) {
     if (icon) icon.className = theme === 'light' ? 'fas fa-moon' : 'fas fa-sun';
 }
 function closeModal(id) { document.getElementById(id).style.display = "none"; }
+
+// ==========================================
+//  REINGRESO DE SESIÓN (sin salir de la página)
+//  Si una petición recibe 401, se pide volver a iniciar sesión en un modal y
+//  se resuelve true al entrar con el mismo usuario, o false si se cancela.
+// ==========================================
+let reingresoPendiente = null;
+
+function pedirReingreso() {
+    if (reingresoPendiente) return reingresoPendiente;
+    reingresoPendiente = new Promise(resolve => {
+        const modal = document.getElementById('modal-reingreso');
+        const form = document.getElementById('reingreso-form');
+        const usuario = document.getElementById('reingreso-usuario');
+        const password = document.getElementById('reingreso-password');
+        const error = document.getElementById('reingreso-error');
+        const entrar = document.getElementById('reingreso-btn-entrar');
+        const cancelar = document.getElementById('reingreso-btn-cancelar');
+        const cerrar = document.getElementById('reingreso-btn-cerrar');
+        const anteriorFoco = document.activeElement;
+
+        const mostrarError = texto => { error.textContent = texto; error.hidden = !texto; };
+        const terminar = ok => {
+            modal.style.display = 'none';
+            form.onsubmit = null; cancelar.onclick = null; cerrar.onclick = null;
+            document.removeEventListener('keydown', alTeclear, true);
+            password.value = '';
+            reingresoPendiente = null;
+            anteriorFoco?.focus?.();
+            resolve(ok);
+        };
+        const alTeclear = event => {
+            if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); terminar(false); }
+        };
+
+        usuario.value = USUARIO_ACTUAL?.usuario || '';
+        usuario.readOnly = Boolean(USUARIO_ACTUAL?.usuario);
+        password.value = '';
+        mostrarError('');
+        modal.style.display = 'block';
+        (usuario.value ? password : usuario).focus();
+        document.addEventListener('keydown', alTeclear, true);
+        cancelar.onclick = () => terminar(false);
+        cerrar.onclick = () => terminar(false);
+        form.onsubmit = async event => {
+            event.preventDefault();
+            entrar.disabled = true;
+            mostrarError('');
+            try {
+                const res = await fetch('/api/login', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ usuario: usuario.value.trim(), password: password.value })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) { mostrarError(data.message || 'No se pudo iniciar sesión.'); password.select(); return; }
+                if (USUARIO_ACTUAL && data.user?.id !== USUARIO_ACTUAL.id) {
+                    // Otro usuario: no se reenvía nada en su nombre; la página se recarga con su sesión.
+                    alert('Ingresó con un usuario distinto. La página se recargará.');
+                    if (typeof IVE !== 'undefined') IVE.sucio = false;
+                    window.location.reload();
+                    return;
+                }
+                USUARIO_ACTUAL = data.user || USUARIO_ACTUAL;
+                terminar(true);
+            } catch (e) {
+                mostrarError('No se pudo conectar con el servidor. Intente nuevamente.');
+            } finally {
+                entrar.disabled = false;
+            }
+        };
+    });
+    return reingresoPendiente;
+}
 
 // ==========================================
 //  MÓDULO: PRODUCTOS ALMACÉN (CRUD)
@@ -4641,7 +4718,9 @@ const IVE = {
     resultado: null,
     tab: 'sugerencias',
     charts: { balanza: null, top: null },
-    menuAncla: null
+    menuAncla: null,
+    respaldoLocal: null, // borrador recuperado de localStorage, pendiente de restaurar
+    respaldoTimer: null
 };
 const IVE_ORIGEN = { CAJA: 'Caja', BANCO: 'Banco' };
 
@@ -4780,6 +4859,7 @@ async function iveGenerar() {
     if (!f.empresa) { alert('Seleccione una empresa.'); return; }
     const cambiaEmpresa = IVE.aplicados && IVE.aplicados.empresa !== f.empresa;
     if (cambiaEmpresa && IVE.sucio && !confirm('Tiene cambios sin guardar en la agrupación de otra empresa. ¿Desea descartarlos?')) return;
+    if (cambiaEmpresa && IVE.sucio) iveBorrarBorradorLocal(IVE.aplicados.empresa);
     const empresaNombre = document.getElementById('ive-empresa').selectedOptions[0]?.textContent || '';
     const periodo = `${ER_MESES[f.mes - 1]} ${f.anio}`;
     const btn = document.getElementById('ive-btn-generar');
@@ -4810,6 +4890,7 @@ async function iveGenerar() {
             IVE.borrador = null; IVE.sucio = false; IVE.deshacer = []; IVE.gruposExtra = []; IVE.abiertos = new Set();
             const pred = data.esquemas.find(e => e.predeterminado);
             IVE.seleccion = pred ? `esquema:${pred.id}` : 'automatica';
+            IVE.respaldoLocal = iveLeerBorradorLocal(); // cambios que no llegaron al servidor
         } else if (IVE.seleccion.startsWith('esquema:') && !iveEsquema(Number(IVE.seleccion.split(':')[1]))) {
             IVE.seleccion = 'automatica';
         }
@@ -4883,6 +4964,7 @@ function iveCambiarAgrupacion(event) {
     const valor = event.target.value;
     if (valor === 'borrador') return;
     if (IVE.sucio && !confirm('Tiene cambios sin guardar en la agrupación. ¿Desea descartarlos?')) { iveRenderSelector(); return; }
+    if (IVE.sucio) iveBorrarBorradorLocal();
     IVE.borrador = null; IVE.sucio = false; IVE.deshacer = []; IVE.gruposExtra = [];
     IVE.seleccion = valor;
     iveCerrarPanel();
@@ -4971,6 +5053,15 @@ function iveRenderAvisos() {
         if (accion) div.appendChild(iveBoton('ive-btn-link', accion, onClick));
         cont.appendChild(div);
     };
+    if (IVE.respaldoLocal && !IVE.sucio) {
+        const r = IVE.respaldoLocal;
+        const fecha = new Date(r.fecha);
+        const cuando = Number.isNaN(fecha.getTime()) ? '' : ` del ${fecha.toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })}`;
+        aviso('is-draft', 'fa-clock-rotate-left',
+            `Hay cambios sin guardar en «${(r.borrador.nombre || '').trim() || 'Nuevo esquema'}»${cuando}, recuperados de este equipo.`,
+            '<i class="fas fa-rotate-left"></i> Restaurar', iveRestaurarBorradorLocal);
+        cont.lastElementChild.appendChild(iveBoton('ive-btn-link', 'Descartar', iveDescartarBorradorLocal));
+    }
     if (IVE.sucio) aviso('is-draft', 'fa-pen-to-square', `Está viendo cambios sin guardar en «${(IVE.borrador.nombre || 'Nuevo esquema').trim() || 'Nuevo esquema'}».`, '<i class="fas fa-floppy-disk"></i> Guardar', () => { iveAbrirPanel(); iveGuardar(); });
     if (r.modo !== 'original' && r.pendientesBancarios > 0) {
         aviso('is-pending', 'fa-building-columns', `${r.pendientesBancarios} razones bancarias siguen en «CtaBancos», sin una categoría equivalente.`, '<i class="fas fa-wand-magic-sparkles"></i> Ver sugerencias', () => iveAbrirPanel('sugerencias'));
@@ -5184,6 +5275,7 @@ function iveExpandirTodo() {
 // ---------- Edición (borrador, deshacer, aviso) ----------
 function iveIniciarBorrador() {
     if (IVE.borrador) return;
+    IVE.respaldoLocal = null; // empezar a editar reemplaza el respaldo que no se restauró
     const cfg = iveConfig();
     const esquema = IVE.seleccion.startsWith('esquema:') ? iveEsquema(Number(IVE.seleccion.split(':')[1])) : null;
     IVE.borrador = esquema
@@ -5208,12 +5300,14 @@ function iveAplicarCambio(nuevasReglas, mensaje, nuevasIgnoradas) {
         return;
     }
     IVE.sucio = true;
+    iveProgramarBorradorLocal();
     iveRender();
     if (mensaje) iveToast(mensaje, true);
 }
 
 function iveMarcarSucio() {
     IVE.sucio = true;
+    iveProgramarBorradorLocal();
     document.getElementById('ive-dirty').hidden = false;
     document.getElementById('ive-hero-agrupacion').textContent = iveNombreAgrupacion();
     iveRenderSelector();
@@ -5226,6 +5320,7 @@ function iveDeshacer() {
     IVE.borrador.reglas = previo.reglas;
     IVE.borrador.ignoradas = previo.ignoradas;
     IVE.sucio = true;
+    iveProgramarBorradorLocal();
     iveRender();
     iveToast('Cambio deshecho', false);
 }
@@ -5670,11 +5765,85 @@ function iveMenuGrupo(ancla, g) {
 }
 
 // ---------- Guardar, eliminar, predeterminado ----------
-async function iveFetchJson(url, opciones) {
+async function iveFetchJson(url, opciones, reintentarSesion = true) {
+    // El borrador se copia en este equipo antes de enviarlo: si la sesión se perdió, no se pierde el trabajo.
+    iveGuardarBorradorLocal();
     const response = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opciones });
     const data = await response.json().catch(() => ({}));
+    if (response.status === 401 && reintentarSesion) {
+        if (await pedirReingreso()) return iveFetchJson(url, opciones, false);
+        const e = new Error('Su sesión expiró y no se guardó nada en el servidor. Sus cambios quedaron guardados en este equipo: '
+            + 'cuando vuelva a iniciar sesión y genere el reporte de esta empresa podrá recuperarlos.');
+        e.status = 401;
+        throw e;
+    }
     if (!response.ok) { const e = new Error(data.message || 'No se pudo completar la operación'); e.status = response.status; throw e; }
     return data;
+}
+
+// ---------- Respaldo local del borrador (localStorage) ----------
+function iveClaveBorradorLocal(empresa = IVE.aplicados?.empresa) {
+    if (!USUARIO_ACTUAL?.usuario || empresa === undefined || empresa === null || empresa === '') return null;
+    return `ive-borrador:${USUARIO_ACTUAL.usuario}:${empresa}`;
+}
+
+function iveGuardarBorradorLocal() {
+    clearTimeout(IVE.respaldoTimer);
+    const clave = iveClaveBorradorLocal();
+    if (!clave || !IVE.borrador || !IVE.sucio) return;
+    try {
+        localStorage.setItem(clave, JSON.stringify({ borrador: IVE.borrador, fecha: new Date().toISOString() }));
+    } catch (error) {
+        console.warn('No se pudo guardar el borrador en este equipo', error);
+    }
+}
+
+function iveProgramarBorradorLocal() {
+    clearTimeout(IVE.respaldoTimer);
+    IVE.respaldoTimer = setTimeout(iveGuardarBorradorLocal, 800);
+}
+
+function iveBorrarBorradorLocal(empresa) {
+    clearTimeout(IVE.respaldoTimer);
+    IVE.respaldoLocal = null;
+    const clave = iveClaveBorradorLocal(empresa);
+    if (!clave) return;
+    try { localStorage.removeItem(clave); } catch { /* sin acceso a localStorage */ }
+}
+
+function iveLeerBorradorLocal() {
+    const clave = iveClaveBorradorLocal();
+    if (!clave) return null;
+    try {
+        const r = JSON.parse(localStorage.getItem(clave) || 'null');
+        if (!r?.borrador || !Array.isArray(r.borrador.reglas)) return null;
+        return r;
+    } catch {
+        return null;
+    }
+}
+
+function iveRestaurarBorradorLocal() {
+    const r = IVE.respaldoLocal;
+    if (!r) return;
+    IVE.respaldoLocal = null;
+    const b = r.borrador;
+    const esquema = b.id ? iveEsquema(b.id) : null;
+    // Si el esquema se eliminó mientras tanto, el borrador vuelve como esquema nuevo.
+    IVE.borrador = {
+        id: esquema ? b.id : null, version: esquema ? b.version : null, nombre: b.nombre || '',
+        reglas: [...b.reglas], ignoradas: Array.isArray(b.ignoradas) ? [...b.ignoradas] : []
+    };
+    IVE.sucio = true;
+    IVE.deshacer = [];
+    iveRender();
+    iveToast('Borrador recuperado. Revíselo y presione Guardar.', false);
+}
+
+function iveDescartarBorradorLocal() {
+    if (!confirm('¿Descartar los cambios guardados en este equipo?')) return;
+    iveBorrarBorradorLocal();
+    iveRenderAvisos();
 }
 
 async function iveRecargarEsquemas() {
@@ -5691,6 +5860,7 @@ function iveTrasGuardar(esquema, mensaje) {
     IVE.borrador = { id: esquema.id, version: esquema.version, nombre: esquema.nombre, reglas: [...esquema.reglas], ignoradas: [...esquema.ignoradas] };
     IVE.sucio = false;
     IVE.deshacer = [];
+    iveBorrarBorradorLocal();
     iveRender();
     iveToast(mensaje, false);
 }
@@ -5736,6 +5906,7 @@ function iveDescartar() {
     if (!b) return;
     if (IVE.sucio && !confirm('¿Descartar los cambios sin guardar?')) return;
     const esquema = b.id ? iveEsquema(b.id) : null;
+    iveBorrarBorradorLocal();
     IVE.sucio = false;
     IVE.deshacer = [];
     IVE.gruposExtra = [];
@@ -5757,6 +5928,7 @@ async function iveEliminarEsquema() {
         await iveFetchJson(`/api/reports/ingresos-egresos/esquemas/${b.id}`, { method: 'DELETE' });
         IVE.data.esquemas = IVE.data.esquemas.filter(e => e.id !== b.id);
         IVE.borrador = null; IVE.sucio = false; IVE.deshacer = [];
+        iveBorrarBorradorLocal();
         IVE.seleccion = 'automatica';
         iveCerrarPanel();
         iveRender();

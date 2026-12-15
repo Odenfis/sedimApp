@@ -17,6 +17,7 @@ const {
 } = require('./lib/auth-jwt');
 const { parseOffsetCliente, metadatosTimezone, etiquetaUtc } = require('./lib/timezone');
 const { crearLimitador } = require('./lib/rate-limiter');
+const { MssqlSessionStore } = require('./lib/mssql-session-store');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -30,11 +31,18 @@ if (process.env.NODE_ENV === 'production' || process.env.RENDER) {
 
 app.use(express.json());
 app.use(express.static('public'));
+// Sesiones en Azure SQL (dbo.Sesiones_Web): sobreviven a reinicios y despliegues.
+// rolling: cada petición renueva la cookie, así que maxAge cuenta horas de inactividad.
+if (!process.env.SESSION_SECRET) {
+    console.warn('ADVERTENCIA: SESSION_SECRET no está definido; se usa un valor por defecto inseguro.');
+}
 app.use(session({
+    store: new MssqlSessionStore({ getConnection, sql }),
     secret: process.env.SESSION_SECRET || 'secret',
     resave: false,
     saveUninitialized: false,
-    cookie: { secure: false, httpOnly: true, maxAge: 1000 * 60 * 60 * 24 }
+    rolling: true,
+    cookie: { secure: false, httpOnly: true, sameSite: 'lax', maxAge: 1000 * 60 * 60 * 8 }
 }));
 
 // ==========================================

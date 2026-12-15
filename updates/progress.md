@@ -25,7 +25,7 @@ en la carpeta `public/`.
 |------|-----------|---------|-------|
 | Backend | Node.js | — | No dependencias de sistema |
 | Framework HTTP | Express | ^5.2.1 | API REST, CommonJS |
-| Sesiones | `express-session` | ^1.18.2 | Sesiones en memoria (`saveUninitialized:false`) |
+| Sesiones | `express-session` | ^1.18.2 | Sesiones en Azure SQL (`Sesiones_Web`, store propio `lib/mssql-session-store.js`), `rolling: true`, 8 h de inactividad |
 | Hash de contraseñas | `bcryptjs` | ^3.0.3 | Login y creación de usuarios |
 | Base de datos | Azure SQL (SQL Server) | — | Cliente `mssql` ^12.2.0 |
 | Exportación Excel | `exceljs` | ^3.4.0 | Reportes `.xlsx` |
@@ -99,6 +99,7 @@ en la carpeta `public/`.
 | `Empresas_Acceso` | Catálogo de equivalencias empresariales para el alcance web (productos, caja y ventas). |
 | `Usuarios_Empresas` | Relación activa entre usuarios y las empresas que pueden consultar u operar. |
 | `t_balance` | Salida de `sp_Balance_Calculo_anterior` (empresa, Estado, Categoria, Razon, Monto). Tabla global que la web solo lee dentro de una transacción con ROLLBACK |
+| `Sesiones_Web` | Sesiones web de express-session (`sid`, `sess` JSON, `expira` UTC). Limpieza de vencidas cada 15 min. Script `sql/setup_sesiones_web.sql` |
 | `IvE_Esquemas` | Esquemas de agrupación de Ingresos VS Egresos por empresa (`reglas` JSON, predeterminado, `version` para concurrencia). Creada el 11/12/2026 con `sql/setup_ingresos_egresos.sql` |
 
 ### Store procedures
@@ -121,7 +122,7 @@ en la carpeta `public/`.
 
 | Módulo | Endpoints clave | Estado |
 |--------|-----------------|--------|
-| **Login / Sesión** | `POST /api/login`, `POST /api/logout`, `GET /api/session`, `GET /api/roles`, `GET /api/empresas-permitidas` | ✅ Implementado; sesión incluye empresas autorizadas |
+| **Login / Sesión** | `POST /api/login`, `POST /api/logout`, `GET /api/session`, `GET /api/roles`, `GET /api/empresas-permitidas` | ✅ Implementado; sesión incluye empresas autorizadas; sesiones persistentes en Azure SQL y reingreso en página ante 401 |
 | **Usuarios** | `GET/POST/PATCH/DELETE /api/users`, `PATCH /api/users/:id/estado` | ✅ Implementado; administrador asigna rol, empresas y estado |
 | **Control de Equipos** | `GET /api/structure`, CRUD `/api/equipos`, `/api/sedes` | ✅ Implementado |
 | **Cambio de Precios (IGV)** | `GET/PUT /api/precios/:empresa\|:codpro` | ✅ Implementado (factor IGVV dinámico + alcance por empresa) |
@@ -1552,6 +1553,27 @@ en la carpeta `public/`.
   siguiente volverá a pasar el abono al otro mes.
 - Estado: ✅ ejecutado y verificado en Azure SQL
 
+**15/12/2026** — Sesiones persistentes y borrador recuperable ("No autorizado" al grabar esquemas de Ingresos VS Egresos)
+- Contexto: Francisco Senmache recibía 401 al grabar esquemas (`updates/pendientes.md`, 14/12/2026). Las
+  sesiones vivían en memoria (se perdían con cada reinicio de Render) y la cookie duraba 24 h fijas.
+- Backend:
+  - Store propio `lib/mssql-session-store.js` (extiende `session.Store`, sin dependencias nuevas) sobre la
+    tabla `dbo.Sesiones_Web`. Implementa `get`/`set` (MERGE)/`touch`/`destroy` y limpia las vencidas cada
+    15 min. Si no hay conexión, devuelve el error al callback.
+  - `server.js`: `store`, `rolling: true`, `sameSite: 'lax'` y `maxAge` de 8 h (se cuentan como inactividad,
+    porque cada petición renueva la cookie). Avisa en consola si falta `SESSION_SECRET`.
+  - SQL nuevo, idempotente: `sql/setup_sesiones_web.sql`.
+- Frontend:
+  - Modal `#modal-reingreso` + `pedirReingreso()`: ante un 401, `iveFetchJson` pide la contraseña sin salir de
+    la página y reintenta la petición una vez. Si entra otro usuario, la página se recarga sin reenviar nada.
+  - El borrador se copia en `localStorage` (`ive-borrador:<usuario>:<empresa>`) antes de cada petición y
+    con debounce al editar. Se borra al guardar o descartar. Al generar el reporte, si hay copia, se ofrece
+    "Restaurar" o "Descartar".
+  - Assets: `script.js?v=20261215` y `style.css?v=20261215`.
+- Pruebas: `test/mssql-session-store.test.js` (8 tests). Suite completa: 91/91. Se simuló un reinicio con
+  Express y una base falsa: la sesión sobrevive, la cookie se renueva y el logout borra la fila.
+- Estado: 🚧 código listo; falta ejecutar `sql/setup_sesiones_web.sql` en Azure SQL y desplegar
+
 ---
 
 ## 7. Próximos pasos
@@ -1583,8 +1605,9 @@ en la carpeta `public/`.
     14/12/2026. Falta revisar con el cliente las salidas de BBVA MP(4) (BAN1-002492, BAN1-002538) y el P.E de
     octubre BAN1-002539, y decidir si se ajusta `sp_abonos_banco` para que un cierre tardío de fin de mes no
     pase el abono al mes siguiente (requiere respaldo y plan propio).
-13. Implementar la corrección de sesiones registrada en `updates/pendientes.md` ("No autorizado" al grabar
-    esquemas de Ingresos VS Egresos): sesiones en Azure SQL, `rolling: true` y borrador recuperable ante un 401.
+13. Sesiones persistentes (15/12/2026, código listo): ejecutar `sql/setup_sesiones_web.sql` en Azure SQL
+    **antes** de desplegar (sin la tabla el login falla), confirmar que `SESSION_SECRET` esté definido en
+    Render y desplegar. Después, verificar que una sesión sobrevive a un reinicio del servicio.
 
 ---
 
@@ -1593,11 +1616,11 @@ en la carpeta `public/`.
 - El archivo `data.json` en la raíz contiene datos legacy/hardcodeados del
   "Control de Equipos" (áreas/sedes/computadoras) que parece preexistir a la migración
   a Azure SQL; el backend lee de BD vía `/api/structure`.
-- La autenticación usa sesiones en memoria (no persistidas): reiniciar el servidor
-  cierra todas las sesiones; considerar `connect-session-store` para producción.
+- Las sesiones web se guardan en Azure SQL (`Sesiones_Web`) desde el 15/12/2026: reiniciar el servidor ya no
+  cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados e Ingresos VS Egresos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js?v=20261213`, el resto `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` y `style.css` en `20261215`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

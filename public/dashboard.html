@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
-    <link rel="stylesheet" href="style.css?v=20261211">
+    <link rel="stylesheet" href="style.css?v=20261215">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
@@ -1589,6 +1589,25 @@
             </form>
         </div>
     </div>
+    <!-- Reingreso de sesión: se abre al recibir 401 sin salir de la página (pedirReingreso en script.js) -->
+    <div id="modal-reingreso" class="modal" role="dialog" aria-modal="true" aria-labelledby="reingreso-titulo">
+        <div class="modal-content reingreso-content">
+            <h2 id="reingreso-titulo"><span><i class="fas fa-lock"></i> Su sesión expiró</span>
+                <button type="button" class="close" id="reingreso-btn-cerrar" aria-label="Cerrar">&times;</button></h2>
+            <form id="reingreso-form">
+                <p class="reingreso-texto">Vuelva a ingresar su contraseña para continuar. Sus cambios siguen en pantalla y se guardarán al entrar.</p>
+                <label for="reingreso-usuario">Usuario</label>
+                <input type="text" id="reingreso-usuario" autocomplete="username" required>
+                <label for="reingreso-password">Contraseña</label>
+                <input type="password" id="reingreso-password" autocomplete="current-password" required>
+                <p id="reingreso-error" class="reingreso-error" role="alert" hidden></p>
+                <div class="modal-actions">
+                    <button type="submit" class="btn-save" id="reingreso-btn-entrar">Entrar</button>
+                    <button type="button" class="btn-delete" id="reingreso-btn-cancelar">Cancelar</button>
+                </div>
+            </form>
+        </div>
+    </div>
     <div id="modal-user" class="modal">
         <div class="modal-content user-modal-content">
             <button type="button" class="close user-modal-close" aria-label="Cerrar" onclick="closeModal('modal-user')">&times;</button>
@@ -1803,7 +1822,7 @@
     </div>
 
     <script src="js/ive-agrupacion.js?v=20261211"></script>
-    <script src="script.js?v=20261213"></script>
+    <script src="script.js?v=20261215"></script>
 </body>
 
 </html>

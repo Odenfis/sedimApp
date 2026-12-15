@@ -165,7 +165,10 @@ del reporte, volver a ella y presionar Guardar. Las dos pestañas comparten la c
 
 ### Corrección propuesta
 
-- [ ] **Guardar las sesiones en Azure SQL** en vez de en memoria, para que sobrevivan a los reinicios.
-- [ ] **Activar `rolling: true`** en la sesión, para que se renueve mientras la persona la usa.
-- [ ] **Guardar el borrador antes de mandarlo al servidor.** Si la respuesta es 401, el sistema pide volver a
+- [x] **Guardar las sesiones en Azure SQL** en vez de en memoria, para que sobrevivan a los reinicios.
+- [x] **Activar `rolling: true`** en la sesión, para que se renueve mientras la persona la usa.
+- [x] **Guardar el borrador antes de mandarlo al servidor.** Si la respuesta es 401, el sistema pide volver a
   iniciar sesión y después recupera el borrador.
+
+**15/12/2026 — Implementado en código** (ver `updates/progress.md` §6). Para que entre en vigor falta ejecutar
+`sql/setup_sesiones_web.sql` en Azure SQL y desplegar reiniciando el servidor.
