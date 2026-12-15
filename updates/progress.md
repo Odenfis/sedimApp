@@ -110,7 +110,9 @@ en la carpeta `public/`.
 | `sp_aud_CorrigeCarga` | Auditoría: corrección de carga |
 | `sp_aud_NumFactura` | Auditoría: subida a la nube (validación de numeración por empresa/turno) |
 | `sp_Ventas_estadistica` | Reporte: estadística de ventas por tipo de cobro (empresa, turno, fecha) |
-| `sp_Balance_Calculo_anterior` | Ingresos VS Egresos (`@empresa` = `tabla200_numero`, `@mes`, `@anio`): hace `delete t_balance` y la llena con Ingresos Caja/Banco (Venta) y Egresos Caja/Banco por categoría y razón. La web lo ejecuta en transacción con `sp_getapplock` + ROLLBACK |
+| `sp_Balance_Calculo_anterior` | Ingresos VS Egresos (`@empresa` = `tabla200_numero`, `@mes`, `@anio`): hace `delete t_balance` y la llena con Ingresos Caja/Banco (Venta), Ingresos Caja "Ventas sin documento (Notas de Venta)" (tipo 11 de `ventas_Est`, desde el 13/12/2026) y Egresos Caja/Banco por categoría y razón. La web lo ejecuta en transacción con `sp_getapplock` + ROLLBACK |
+| `sp_Ventas_Cierres` | Cierre de turno (ERP): inserta en `ventas_Est` (fuente de Estadística de Venta) y llama a `sp_abonos_banco` |
+| `sp_abonos_banco` | Llamado por el cierre: inserta en `CtaBanco` los abonos `Desde Caja <medio>` (Tipo 2, Clase 4) de todo lo que no es efectivo. El tipo 11 (Adelanto Nota Venta) se calcula pero no se abona. La fecha del abono es la hora del cierre (retrocede un día solo si el cierre es entre 00:00 y 12:59) |
 | `sp_Estado_Resultados` | Estado de resultados mensual (`@empresa` = `tabla200_numero`, `@mes`, `@anio`); llena `t_estadoResultados`, `Estado_Resultados` y `R_Estado_Resultado` (resumen). La web lo ejecuta en transacción con `sp_getapplock` + ROLLBACK |
 
 ---
@@ -1430,6 +1432,126 @@ en la carpeta `public/`.
     (`style.css?v=20261211`, `script.js?v=20261211b` tras la corrección), `updates/progress.md`.
 - Estado: ✅ implementación, script SQL ejecutado y validación con datos reales / ⏳ despliegue y conformidad del cliente
 
+
+**13/12/2026** — Adelanto Nota Venta (tipo 11) como Efectivo / Caja en Estadística de Venta e Ingresos VS Egresos
+- Contexto: en noviembre (Cocineria), DEPÓSITOS de Estadística de Venta (249,681.12) no coincidía con Banco de
+  Ingresos VS Egresos (248,401.92, ya corregido el faltante Niubiz de S/ 330 del 16/11). La diferencia de
+  S/ 1,279.20 eran pagos tipo 11 "Adelanto Nota Venta": están en `ventas_Est`, pero no se abonan a `CtaBanco`
+  (`sp_abonos_banco` los calcula y no los inserta, y eso es correcto). A pedido del cliente, ahora se reportan
+  como efectivo / Caja con el nombre **"Ventas sin documento (Notas de Venta)"**.
+- **Cambio en la nube (único)**: `ALTER` de `sp_Balance_Calculo_anterior` (13/12/2026 18:38 UTC). Se agregó el
+  bloque `--1b` después de "--1 Ingresos Caja": suma `ventas_Est.Soles` con `Tipo=11` de la empresa (cruce por
+  nombre con `Tablas 200`) y mes/año, y si es distinto de 0 inserta
+  `1.Ingresos Caja / Caja / Ventas sin documento (Notas de Venta)` en `t_balance`. El resto del SP no cambió.
+  - Respaldo previo: `sql/respaldos/sp_Balance_Calculo_anterior_2026-12-13.sql` (para restaurar, cambiar CREATE
+    por ALTER). Script aplicado: `sql/alter_sp_Balance_Calculo_anterior_notas_venta.sql`.
+  - No se tocaron `sp_Ventas_estadistica`, `sp_Ventas_Cierres`, `sp_abonos_banco`, `sp_Balance_Calculo`,
+    `sp_Balance_V1`, `sp_Balance_V2` ni las tablas `CtaBanco`, `Caja` y `ventas_Est`.
+  - Comparación de `t_balance` antes y después (con ROLLBACK): Cocineria oct/nov/dic solo suma una fila nueva
+    (632.00 / 1,279.20 / 4,331.60). Terminal, Mar Picante 1 y Abruzzo quedan idénticas (no tienen tipo 11).
+- **Estadística de Venta (web)**: el tipo 11 suma en EFECTIVO y se muestra como "Ventas sin documento (Notas
+  de Venta)" en la vista, el Excel y el PDF. Aplica a todas las empresas y meses.
+  - `lib/ventas-estadistica-report.js`: `TIPOS_EFECTIVO = [0, 11]`, `esTipoEfectivo()`, `etiquetaTipoCobro()`.
+  - `server.js` (`obtenerEstadisticaVentas`): usa `etiquetaTipoCobro` para el nombre del tipo de cobro.
+  - `public/script.js`: `VE_TIPOS_EFECTIVO` en los indicadores y la dona. Se corrigió `efectivo = soles` por
+    `efectivo += soles` en `renderKPIsVentas`. `script.js?v=20261213`.
+- **Ingresos VS Egresos (web)**: no requirió cambios. La fila nueva aparece como grupo propio de ingresos, solo
+  en Caja. Los esquemas no se afectan porque sus reglas solo aplican a egresos.
+- Verificación con datos reales, Cocineria nov 2026: Efectivo = Caja = 83,057.88 y Depósitos = Banco =
+  248,401.92. Tests: 83/83 (2 nuevos). El usuario confirmó Ingresos VS Egresos en el dashboard e hizo el
+  commit; la prueba de Estadística de Venta en producción quedó en curso.
+- Archivos:
+  - nuevos: `sql/alter_sp_Balance_Calculo_anterior_notas_venta.sql`,
+    `sql/respaldos/sp_Balance_Calculo_anterior_2026-12-13.sql`;
+  - modificados: `lib/ventas-estadistica-report.js`, `server.js`, `public/script.js`, `public/dashboard.html`,
+    `test/ventas-estadistica-report.test.js`, `test/ingresos-egresos-agrupacion.test.js`, `updates/progress.md`.
+- Nota: `ventas_Est` existe desde el 26/08/2026; los meses anteriores no muestran la fila nueva.
+- Análisis posterior de las diferencias de Mar Picante 1 y Abruzzo (noviembre): ver `updates/pendientes.md`.
+- Estado: ✅ SP aplicado en Azure SQL y validado con datos reales / ⏳ confirmación de Estadística de Venta en producción
+
+
+**14/12/2026** — Eliminación del abono BAN1-002535 en `CtaBanco` (Mar Picante 1, BBVA MP(4))
+- Contexto: abono manual "Desde Caja P.E" de 1,011.00 del 16/11/2026 (Numero 68229, cuenta 0000000101010,
+  Tipo 2, Clase 5 "Transferencia desde Caja"). El cliente indicó que se creó por error humano y confirmó con el
+  estado de cuenta del BBVA que no hubo ese depósito.
+- Revisión previa (solo lectura): una sola fila, sin contraparte en `Caja`, sin triggers en `CtaBanco` ni en
+  la base, y ninguna tabla con llave foránea hacia `CtaBanco`. No se tocó `CtaBancoBack`, que es una copia
+  de respaldo y conserva la fila.
+- **Cambio en la nube (único)**: `DELETE` de 1 fila de `CtaBanco` (14/12/2026). El script valida todos los
+  campos de la fila, revisa que no exista en `Caja` y revierte la transacción si el borrado no afecta exactamente
+  1 fila. Antes se probó en seco con ROLLBACK.
+  - Respaldo: `sql/respaldos/ctabanco_BAN1-002535_2026-12-14.sql` (reinserta la fila con el mismo Numero).
+    Script aplicado: `sql/eliminar_ctabanco_BAN1-002535.sql`.
+- Verificación: la fila ya no está en `CtaBanco`. La cuenta BBVA MP(4) pasa de 253 a 252 movimientos y su saldo
+  de 0.00 a −1,011.00, como se esperaba. Banco de Mar Picante 1 en noviembre, con el criterio de Ingresos VS
+  Egresos (Clase 4), sigue en 235,484.80. `v_BancosIngreso` y `sp_Estado_Resultados`, que incluyen la Clase 5,
+  bajan 1,011.00.
+- Estado: ✅ ejecutado y verificado en Azure SQL
+
+
+**14/12/2026** — Eliminación de 9 abonos "Desde Caja P.E" en `CtaBanco` (Mar Picante 1, BBVA MP(4))
+- Contexto: estos 9 abonos manuales explicaban la diferencia de +8,601.30 entre Banco (Ingresos VS Egresos) y
+  Depósitos (Estadística de Venta) de Mar Picante 1 en noviembre. El cliente indicó que corresponden a
+  documentos eliminados que nunca se procesaron, por un problema del ERP que ya se corrigió.
+  Son BAN1-002494 a 002498, 002533, 002534, 002536 y 002537 (Numero 67620–67624, 68227, 68228, 68230 y
+  68237), todos Tipo 2 y Clase 4, con fechas del 06/11 al 18/11/2026.
+- Revisión previa (solo lectura): sin contraparte en `Caja`, sin triggers y sin tablas con llave foránea hacia
+  `CtaBanco`. `CtaBancoBack` conserva las 9 filas.
+- **Cambio en la nube (único)**: `DELETE` de 9 filas de `CtaBanco` (14/12/2026). El script valida cada fila
+  campo por campo, revisa que no existan en `Caja` y revierte la transacción si el borrado no afecta
+  exactamente 9 filas. Antes se probó en seco con ROLLBACK.
+  - Respaldo: `sql/respaldos/ctabanco_BAN1_POS_externo_9_docs_2026-12-14.sql` (reinserta las filas con el mismo
+    Numero). Script aplicado: `sql/eliminar_ctabanco_BAN1_POS_externo_9_docs.sql`.
+- Verificación:
+  - `sp_Balance_Calculo_anterior` (Mar Picante 1, nov 2026, ejecutado con ROLLBACK): Ingresos Banco =
+    **226,883.50**, igual a Depósitos de Estadística de Venta.
+  - Saldo de BBVA MP(4): de −1,011.00 a −9,612.30 (243 movimientos). El saldo de las demás cuentas no cambia
+    (210,650.87).
+- Queda para revisar con el cliente:
+  - Las salidas de BBVA MP(4) que se pagaron con estos abonos: BAN1-002492 (4,400.00 a Caja MP1, 11/11) y
+    BAN1-002538 (5,500.00 al BCP, 19/11).
+  - El P.E de octubre BAN1-002539 (896.90), de la misma serie.
+- Estado: ✅ ejecutado y verificado en Azure SQL
+
+
+**14/12/2026** — Fila de Caja faltante de la boleta B001-236164 (Mar Picante 1)
+- Contexto: tras la corrección de filas de Caja que hizo el cajero (se quitaron la fila duplicada de 364.00 de
+  B001-236781 y la de 60.00 de B001-236163), Caja de noviembre quedó en 114,432.00 contra 114,636.00 de ventas
+  en efectivo. La diferencia (−204.00) era la boleta B001-236164.
+- Revisión (solo lectura): la venta está completa en `Doccab`/`Docdet` (204.00, cliente 11123, turno Día),
+  `ventas_Est` (Efectivo, 12:54, ticket T002-095088), `Pagos_Tickets` (204.00 en efectivo) y `CtaCliente`
+  (cancelada). Solo faltaba su fila de ingreso por venta en `Caja` (Tipo 2, Razón 1). No había copia en
+  `cajaborrados`. El cajero confirmó que los 204.00 entraron en el turno Día del 09/11.
+- **Cambio en la nube (único)**: `INSERT` de 1 fila en `Caja` (Numero 477182), con el mismo formato que las
+  boletas vecinas y fecha 09/11/2026 12:54. No se registró desde el ERP porque la pantalla de Caja usa la fecha
+  del día y la fila habría caído en diciembre. El script revisa que no exista ya la fila y que la boleta siga
+  vigente por 204.00; antes se probó en seco con ROLLBACK.
+  - Script aplicado: `sql/insertar_caja_B001-236164.sql`. Para deshacer:
+    `sql/respaldos/caja_B001-236164_deshacer_2026-12-14.sql`.
+- Verificación: `sp_Balance_Calculo_anterior` (Mar Picante 1, nov 2026, con ROLLBACK): Ingresos Caja =
+  **114,636.00** e Ingresos Banco = **226,883.50**. Mar Picante 1 cuadra al centavo con Estadística de Venta.
+- Estado: ✅ ejecutado y verificado en Azure SQL
+
+**14/12/2026** — Abonos de Abruzzo pasados a diciembre por un cierre tardío
+- Contexto: Banco de Abruzzo en noviembre daba 115,773.00 contra 117,792.50 de Estadística de Venta (−2,019.50).
+  El turno Día del 30/11 se cerró el 01/12 a las 13:47. `sp_abonos_banco` solo retrocede la fecha del abono si
+  el cierre ocurre entre las 00:00 y las 12:59, así que los abonos quedaron con fecha de diciembre.
+- Revisión (solo lectura): son las filas 69412 (Niubiz 1,979.50) y 69413 (Rappi 40.00) de `CtaBanco`, documento
+  D001-076746, cuenta BCP 570-7108558-0-89. Coinciden con los pagos de los comprobantes del 30/11 (tipo 1:
+  1,979.50 en 16 pagos; tipo 9: 40.00 en 1 pago). Sin fila en `Caja`; la copia en `CtaBancoBack` no se toca.
+- **Cambio en la nube (único)**: `UPDATE` de la fecha de las 2 filas de 01/12/2026 13:47 a **30/11/2026 23:59**,
+  la misma convención que usa el SP para los cierres nocturnos. No cambia ningún monto. El script revisa que
+  las 2 filas coincidan campo por campo y exige que se actualicen exactamente 2; antes se probó en seco con
+  ROLLBACK.
+  - Script aplicado: `sql/corregir_fecha_ctabanco_D001-076746.sql`. Para deshacer:
+    `sql/respaldos/ctabanco_D001-076746_fecha_original_2026-12-14.sql`.
+- Verificación: `sp_Balance_Calculo_anterior` (Abruzzo, nov 2026, con ROLLBACK): Ingresos Banco =
+  **117,792.50**, igual a Estadística de Venta; Ingresos Caja = 73,856.50. Banco de diciembre pasa de 67,988.50
+  a 65,969.00. Total de filas de `CtaBanco` sin cambio (69,709).
+- Pendiente aparte: `sp_abonos_banco` sigue igual, así que un cierre de fin de mes después de las 12:59 del día
+  siguiente volverá a pasar el abono al otro mes.
+- Estado: ✅ ejecutado y verificado en Azure SQL
+
 ---
 
 ## 7. Próximos pasos
@@ -1455,6 +1577,14 @@ en la carpeta `public/`.
     `/js/ive-agrupacion.js`. La tabla `IvE_Esquemas` ya existe en Azure SQL desde el 11/12/2026.
     Después, crear con el cliente el esquema predeterminado de cada empresa (por ejemplo, aceptando
     las sugerencias de CtaBancos).
+11. Confirmar en producción Estadística de Venta, Cocineria, nov 2026: EFECTIVO 83,057.88 y DEPÓSITOS
+    248,401.92, con la fila "Ventas sin documento (Notas de Venta)" (requiere reiniciar el servidor).
+12. Cuadre de noviembre 2026 (ver `updates/pendientes.md`): Mar Picante 1 y Abruzzo ya cuadran desde el
+    14/12/2026. Falta revisar con el cliente las salidas de BBVA MP(4) (BAN1-002492, BAN1-002538) y el P.E de
+    octubre BAN1-002539, y decidir si se ajusta `sp_abonos_banco` para que un cierre tardío de fin de mes no
+    pase el abono al mes siguiente (requiere respaldo y plan propio).
+13. Implementar la corrección de sesiones registrada en `updates/pendientes.md` ("No autorizado" al grabar
+    esquemas de Ingresos VS Egresos): sesiones en Azure SQL, `rolling: true` y borrador recuperable ante un 401.
 
 ---
 
@@ -1467,7 +1597,7 @@ en la carpeta `public/`.
   cierra todas las sesiones; considerar `connect-session-store` para producción.
 - Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados e Ingresos VS Egresos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js?v=20261213`, el resto `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.
