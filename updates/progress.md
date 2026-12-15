@@ -1572,7 +1572,24 @@ en la carpeta `public/`.
   - Assets: `script.js?v=20261215` y `style.css?v=20261215`.
 - Pruebas: `test/mssql-session-store.test.js` (8 tests). Suite completa: 91/91. Se simuló un reinicio con
   Express y una base falsa: la sesión sobrevive, la cookie se renueva y el logout borra la fila.
-- Estado: 🚧 código listo; falta ejecutar `sql/setup_sesiones_web.sql` en Azure SQL y desplegar
+- Estado: ✅ desplegado el 15/12/2026 (ver la entrada siguiente)
+
+**15/12/2026** — Caída del login por falta de la tabla `Sesiones_Web` y respaldo en memoria
+- Incidente: tras desplegar el cambio anterior, la app en Render respondía "Internal Server Error". La tabla se
+  había creado en otra base y no existía en `MPRestaurante`, la base de la app (`Invalid object name
+  'dbo.Sesiones_Web'`). express-session convertía ese error en 500 en cada petición a la API.
+- **Cambio en la nube**: se ejecutó `sql/setup_sesiones_web.sql` en `MPRestaurante` (tabla vacía +
+  `IX_Sesiones_Web_expira`). Se verificó que el store guarda, lee, renueva y borra una sesión de prueba, que
+  después se eliminó. El login volvió a funcionar sin redesplegar.
+- Ajuste en `lib/mssql-session-store.js`:
+  - Al arrancar, comprueba que exista `dbo.Sesiones_Web` (`OBJECT_ID`). Si no existe, o si desaparece en uso
+    (error 208), pasa a un `MemoryStore`. Deja un solo aviso en consola que indica ejecutar el script y
+    reiniciar.
+  - Un fallo de conexión no activa la memoria: devuelve el error y se reintenta en la siguiente petición.
+- Pruebas: 3 tests nuevos (sin tabla al arrancar, tabla eliminada en uso, reintento tras fallo de
+  conexión). Suite completa: 94/94. Se reprodujo el incidente con Express y una base sin la tabla: login 200 en
+  lugar de 500.
+- Estado: ✅ probado en local; contra Azure el store detecta la tabla y usa SQL
 
 ---
 
@@ -1605,9 +1622,10 @@ en la carpeta `public/`.
     14/12/2026. Falta revisar con el cliente las salidas de BBVA MP(4) (BAN1-002492, BAN1-002538) y el P.E de
     octubre BAN1-002539, y decidir si se ajusta `sp_abonos_banco` para que un cierre tardío de fin de mes no
     pase el abono al mes siguiente (requiere respaldo y plan propio).
-13. Sesiones persistentes (15/12/2026, código listo): ejecutar `sql/setup_sesiones_web.sql` en Azure SQL
-    **antes** de desplegar (sin la tabla el login falla), confirmar que `SESSION_SECRET` esté definido en
-    Render y desplegar. Después, verificar que una sesión sobrevive a un reinicio del servicio.
+13. Sesiones persistentes (15/12/2026): la tabla `Sesiones_Web` ya existe en `MPRestaurante` y
+    `SESSION_SECRET` está definido en Render. Falta desplegar el respaldo en memoria y verificar que una
+    sesión sobrevive a un reinicio del servicio. Si en los logs aparece "la tabla dbo.Sesiones_Web no existe",
+    las sesiones están en memoria.
 
 ---
 

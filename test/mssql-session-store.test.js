@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const { promisify } = require('node:util');
 const { MssqlSessionStore } = require('../lib/mssql-session-store');
 
-/** Doble de mssql: guarda las filas en un Map e interpreta las 5 consultas del store. */
-function crearBaseFalsa() {
+/** Doble de mssql: guarda las filas en un Map e interpreta las consultas del store. */
+function crearBaseFalsa({ tablaExiste = true } = {}) {
     const filas = new Map();
+    const estado = { tablaExiste, consultas: 0 };
     const sql = { NVarChar: () => 'nvarchar', DateTime2: 'datetime2', MAX: 'max' };
     const pool = {
         request() {
@@ -13,6 +14,11 @@ function crearBaseFalsa() {
             return {
                 input(nombre, _tipo, valor) { p[nombre] = valor; return this; },
                 async query(texto) {
+                    estado.consultas++;
+                    if (texto.startsWith("SELECT OBJECT_ID")) return { recordset: [{ id: estado.tablaExiste ? 12345 : null }] };
+                    if (!estado.tablaExiste) {
+                        const e = new Error("Invalid object name 'dbo.Sesiones_Web'."); e.number = 208; throw e;
+                    }
                     if (texto.startsWith('SELECT sess')) {
                         const f = filas.get(p.sid);
                         return { recordset: f && f.expira > p.ahora ? [{ sess: f.sess }] : [] };
@@ -29,11 +35,17 @@ function crearBaseFalsa() {
             };
         }
     };
-    return { filas, sql, getConnection: async () => pool };
+    return { filas, sql, estado, getConnection: async () => pool };
+}
+
+/** Log que guarda los avisos en vez de imprimirlos. */
+function crearLog() {
+    const avisos = [];
+    return { avisos, warn: m => avisos.push(m), error: m => avisos.push(m) };
 }
 
 function crearStore(base, opciones = {}) {
-    const store = new MssqlSessionStore({ getConnection: base.getConnection, sql: base.sql, limpiezaMs: 0, ...opciones });
+    const store = new MssqlSessionStore({ getConnection: base.getConnection, sql: base.sql, limpiezaMs: 0, log: crearLog(), ...opciones });
     return {
         store,
         get: promisify(store.get.bind(store)),
@@ -99,14 +111,56 @@ test('limpiar elimina solo las vencidas', async () => {
 });
 
 test('sin conexión el error llega al callback sin lanzar', async () => {
-    const store = new MssqlSessionStore({ getConnection: async () => undefined, sql: crearBaseFalsa().sql, limpiezaMs: 0 });
+    const store = new MssqlSessionStore({ getConnection: async () => undefined, sql: crearBaseFalsa().sql, limpiezaMs: 0, log: crearLog() });
     await assert.rejects(promisify(store.get.bind(store))('x'), /Sin conexión/);
     await assert.rejects(promisify(store.set.bind(store))('x', {}), /Sin conexión/);
 });
 
 test('la limpieza periódica no bloquea la salida del proceso', () => {
     const base = crearBaseFalsa();
-    const store = new MssqlSessionStore({ getConnection: base.getConnection, sql: base.sql, limpiezaMs: 60_000 });
+    const store = new MssqlSessionStore({ getConnection: base.getConnection, sql: base.sql, limpiezaMs: 60_000, log: crearLog() });
     assert.equal(store.timerLimpieza.hasRef(), false);
     store.cerrar();
+});
+
+test('sin la tabla al arrancar usa sesiones en memoria y lo avisa', async () => {
+    const base = crearBaseFalsa({ tablaExiste: false });
+    const log = crearLog();
+    const s = crearStore(base, { log });
+    const sess = { cookie: { expires: futuro() }, user: { id: 3 } };
+    await s.set('m1', sess);
+    assert.deepEqual((await s.get('m1')).user, { id: 3 });
+    await s.touch('m1', sess);
+    await s.destroy('m1');
+    assert.equal(await s.get('m1'), null);
+    assert.equal(s.store.modo, 'memoria');
+    assert.equal(base.filas.size, 0);
+    assert.equal(log.avisos.filter(a => /sql\/setup_sesiones_web\.sql/.test(a)).length, 1, 'un solo aviso');
+    await s.store.limpiar(); // no consulta SQL en modo memoria
+    assert.equal(base.estado.consultas, 1, 'solo la verificación de la tabla');
+});
+
+test('si la tabla desaparece en uso pasa a memoria sin devolver error', async () => {
+    const base = crearBaseFalsa();
+    const log = crearLog();
+    const s = crearStore(base, { log });
+    await s.set('a', { cookie: { expires: futuro() }, user: { id: 1 } });
+    base.estado.tablaExiste = false;
+    await s.set('b', { cookie: { expires: futuro() }, user: { id: 2 } });
+    assert.deepEqual((await s.get('b')).user, { id: 2 });
+    assert.equal(s.store.modo, 'memoria');
+    assert.equal(log.avisos.length, 1);
+});
+
+test('un fallo de conexión no activa la memoria y se reintenta', async () => {
+    const base = crearBaseFalsa();
+    let conectado = false;
+    const log = crearLog();
+    const store = new MssqlSessionStore({ getConnection: async () => (conectado ? base.getConnection() : undefined), sql: base.sql, limpiezaMs: 0, log });
+    const get = promisify(store.get.bind(store));
+    await assert.rejects(get('x'), /Sin conexión/);
+    assert.equal(store.modo, null);
+    conectado = true;
+    assert.equal(await get('x'), null);
+    assert.equal(store.modo, 'sql');
 });
