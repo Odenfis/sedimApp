@@ -1589,7 +1589,26 @@ en la carpeta `public/`.
 - Pruebas: 3 tests nuevos (sin tabla al arrancar, tabla eliminada en uso, reintento tras fallo de
   conexión). Suite completa: 94/94. Se reprodujo el incidente con Express y una base sin la tabla: login 200 en
   lugar de 500.
-- Estado: ✅ probado en local; contra Azure el store detecta la tabla y usa SQL
+- Estado: ✅ desplegado y verificado en producción (ver la entrada siguiente)
+
+**15/12/2026** — Cierre: sesiones persistentes verificadas en producción
+- Commits en `main`, subidos a GitHub y desplegados en Render:
+  - `05e9d50`: sesiones en Azure SQL, `rolling: true` y borrador recuperable en Ingresos VS Egresos.
+  - `93b3a3b`: respaldo en memoria si falta la tabla `Sesiones_Web`.
+  - Con el primer push también subió `9d18418` (cuadre de noviembre 2026), que estaba pendiente.
+- Verificado en producción:
+  - el login funciona;
+  - `dbo.Sesiones_Web` (base `MPRestaurante`) registra las sesiones activas;
+  - `SESSION_SECRET` está definido en Render.
+- Resuelve el "No autorizado" que veía Francisco Senmache al grabar esquemas (`updates/pendientes.md`,
+  14/12/2026):
+  - la sesión ya no se pierde con los reinicios de Render;
+  - se renueva con el uso (8 h de inactividad);
+  - si aun así vence, el guardado pide la contraseña en la misma página y el borrador queda respaldado en el
+    navegador.
+- Lección: antes de desplegar un cambio que dependa de una tabla nueva, comprobar que exista en la base de la
+  app (`SELECT DB_NAME()` y `OBJECT_ID(...)`) y no solo que el script se haya ejecutado.
+- Estado: ✅ completado
 
 ---
 
@@ -1622,10 +1641,9 @@ en la carpeta `public/`.
     14/12/2026. Falta revisar con el cliente las salidas de BBVA MP(4) (BAN1-002492, BAN1-002538) y el P.E de
     octubre BAN1-002539, y decidir si se ajusta `sp_abonos_banco` para que un cierre tardío de fin de mes no
     pase el abono al mes siguiente (requiere respaldo y plan propio).
-13. Sesiones persistentes (15/12/2026): la tabla `Sesiones_Web` ya existe en `MPRestaurante` y
-    `SESSION_SECRET` está definido en Render. Falta desplegar el respaldo en memoria y verificar que una
-    sesión sobrevive a un reinicio del servicio. Si en los logs aparece "la tabla dbo.Sesiones_Web no existe",
-    las sesiones están en memoria.
+13. Sesiones persistentes: ✅ desplegadas y verificadas el 15/12/2026. Queda confirmar con Francisco Senmache
+    que ya graba esquemas de Ingresos VS Egresos sin "No autorizado". Si en los logs de Render aparece "la tabla
+    dbo.Sesiones_Web no existe", las sesiones están en memoria: ejecutar `sql/setup_sesiones_web.sql` y reiniciar.
 
 ---
 

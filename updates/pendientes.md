@@ -170,5 +170,6 @@ del reporte, volver a ella y presionar Guardar. Las dos pestañas comparten la c
 - [x] **Guardar el borrador antes de mandarlo al servidor.** Si la respuesta es 401, el sistema pide volver a
   iniciar sesión y después recupera el borrador.
 
-**15/12/2026 — Implementado en código** (ver `updates/progress.md` §6). Para que entre en vigor falta ejecutar
-`sql/setup_sesiones_web.sql` en Azure SQL y desplegar reiniciando el servidor.
+**15/12/2026 — Implementado, desplegado y verificado en producción** (commits `05e9d50` y `93b3a3b`; ver
+`updates/progress.md` §6). La tabla `Sesiones_Web` ya registra las sesiones. Falta que Francisco confirme
+que ya graba sin "No autorizado".
