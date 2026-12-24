@@ -101,6 +101,11 @@ en la carpeta `public/`.
 | `t_balance` | Salida de `sp_Balance_Calculo_anterior` (empresa, Estado, Categoria, Razon, Monto). Tabla global que la web solo lee dentro de una transacción con ROLLBACK |
 | `Sesiones_Web` | Sesiones web de express-session (`sid`, `sess` JSON, `expira` UTC). Limpieza de vencidas cada 15 min. Script `sql/setup_sesiones_web.sql` |
 | `IvE_Esquemas` | Esquemas de agrupación de Ingresos VS Egresos por empresa (`reglas` JSON, predeterminado, `version` para concurrencia). Creada el 11/12/2026 con `sql/setup_ingresos_egresos.sql` |
+| `CP_CostosExtra` | **Nueva (23/12/2026).** Costos personalizados por plato para Costo VS Venta: `Id` (identity), `CodPro` (FK a `Productos`), `Concepto`, `Tipo` (`MONTO` = S/ por plato, `PCT` = % de la receta), `Valor`, `Icono`, `Activo` (borrado lógico), `UsuarioCrea`/`FechaCrea`, `UsuarioMod`/`FechaMod`. Índice `IX_CP_CostosExtra_CodPro`. Script `sql/setup_costeo_platos.sql` |
+| `CP_Parametros` | **Nueva (23/12/2026).** Parámetros de Costo VS Venta por empresa (`Empresa` = `tabla200_numero`, PK): `FoodCostObjetivo` (30 por defecto), `FoodCostAlerta` (38), `CostoIndirectoPct` (0), `Usuario`, `FechaMod`. Script `sql/setup_costeo_platos.sql` |
+
+Vista usada por Costo VS Venta: `v_ventas100` (ventas por plato desde 2025, usada en el Power BI "Ventas_top v2").
+La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empresa, fechas y plato con índice.
 
 ### Store procedures
 
@@ -142,6 +147,7 @@ en la carpeta `public/`.
 | **Reportes — Estadística de Venta** | `GET /api/reports/ventas-estadistica`, `GET /api/reports/ventas-estadistica/rango`, `POST /api/reports/ventas-estadistica/export/excel`, `POST /api/reports/ventas-estadistica/export/pdf` | ✅ Implementado con alcance por empresa |
 | **Reportes — Ventas por Tipo de Mesa** | `POST /api/reports/ventas-mesas`, `/detalle`, `/horas`, `/export/excel`, `/export/pdf` | ✅ Implementado con alcance por empresa; pestaña Análisis por horas |
 | **Estados Resultados — Estado Resultados Restaurante** | `POST /api/reports/estado-resultados`, `/export/excel`, `/export/pdf` | ✅ v1 (Resumen de resultados); permiso `estados_resultados` + alcance por empresa |
+| **Costeo de Platos — Costo VS Venta** | `POST /api/costeo/costo-venta`, `/plato`, `/export/excel`, `/export/pdf`; `POST/PUT/DELETE /api/costeo/extras(/:id)`; `PUT /api/costeo/parametros` | ✅ Implementado (23/12/2026); permiso `costeo_platos` + alcance por empresa; tablas `CP_CostosExtra` y `CP_Parametros` |
 | **Estados Resultados — Ingresos VS Egresos** | `POST /api/reports/ingresos-egresos`, `/export/excel`, `/export/pdf`; CRUD `/api/reports/ingresos-egresos/esquemas` (+ `/:id/predeterminado`) | ✅ Implementado; agrupaciones personalizables por empresa; tabla `IvE_Esquemas` creada en Azure SQL (11/12/2026) |
 
 ---
@@ -1610,6 +1616,48 @@ en la carpeta `public/`.
   app (`SELECT DB_NAME()` y `OBJECT_ID(...)`) y no solo que el script se haya ejecutado.
 - Estado: ✅ completado
 
+**23/12/2026** — Nuevo módulo Costeo de Platos › Costo VS Venta
+- Menú: Control › **Costeo de Platos** (justo debajo de Auditoría) › **Costo VS Venta**. Permiso nuevo
+  `costeo_platos` (`Modulos.id = 15`), asignado al rol Administrador. Para otros roles se asigna desde Roles;
+  los usuarios deben volver a iniciar sesión para verlo.
+- **Tablas nuevas creadas en Azure SQL (base `MPRestaurante`, 23/12/2026)** con `sql/setup_costeo_platos.sql`
+  (re-ejecutable, verificado con `OBJECT_ID`):
+  1. `dbo.CP_CostosExtra`: costos personalizados por plato (aceite, gas, empaque…), en monto fijo o % de la receta.
+  2. `dbo.CP_Parametros`: food cost objetivo, food cost de alerta y % de costo indirecto general por empresa.
+  - Además: fila `costeo_platos` en `dbo.Modulos` y su permiso en `dbo.Roles_Permisos` (Administrador).
+  - Ninguna tabla del ERP se modificó: `Productos`, `Recetas`, `Lineas`, `Clases`, `Tablas`, `Docdet`,
+    `Doccab` y `Ticket_c` solo se leen. Las pruebas de escritura se borraron y el identity se reinició (tablas
+    vacías al cierre).
+- Fuentes y reglas acordadas con el cliente:
+  - Platos = `Productos.Tipo = 3` con el prefijo de la empresa; insumos tipo 1 y 2.
+  - Costo del insumo: costo promedio (`Costo`) por defecto, con selector para el último costo (`CosReal`).
+  - Unidades convertidas con `Tablas` 536 (gramos↔kilos, ml↔litros, onzas). Unidad 2 = Kilos, 0 = igual a la
+    receta, Porciones = Unidad. También usa el contenido de envases de 536 (onzas por botella, unidades por caja)
+    y, si el insumo está en Unidad, el contenido del nombre ("750ML", "5KG"). Lo que no se puede convertir va
+    1:1 con aviso.
+  - Insumos tipo 2 expandidos por su propia receta (3 niveles, protección de ciclos; sin receta = su costo).
+  - `Productos.Costo` del plato solo se muestra como "costo registrado en ERP".
+  - Precio = `PventaMa` (sin IGV); con IGV usa `Valores.Igvv` si el plato es afecto.
+  - Ventas = misma lógica que `v_ventas100` (comprobado: 0 diferencias en noviembre 2026, Mar Picante).
+- Fórmulas: margen % = (P − C) / P; food cost % = C / P; markup % = (P − C) / C; contribución = venta neta − C ×
+  unidades; precio sugerido = C / food cost objetivo. Costo C = receta + costos personalizados + indirecto.
+- Potenciadores: semáforo por plato (pérdida, crítico, atención, saludable, sin costo); ingeniería de menú
+  (Kasavana-Smith: Estrella, Caballo de batalla, Rompecabezas, Perro); ranking top/bottom 10 por contribución;
+  ficha del plato con receta ilustrada, costos personalizados editables, precio real vs PventaMa, tendencia de
+  12 meses y simulador "¿y si…?" (no guarda nada); avisos de datos; exportación Excel y PDF.
+- Archivos: `lib/costeo-platos-report.js`, `test/costeo-platos-report.test.js` (12 pruebas; suite 106/106),
+  endpoints al final de `server.js`, `public/js/costeo-platos.js`, `public/css/costeo-platos.css`, vista y menú
+  en `public/dashboard.html`, una línea en `showView` de `public/script.js` (`?v=20261223`).
+- Verificado en local contra Azure SQL (noviembre 2026), con el último costo como base: food cost ponderado de
+  Cocineria 47.0 %, Mar Picante 28.9 % y Abruzzo 28.5 % (con el costo promedio: Cocineria 40.9 % y Abruzzo
+  29.4 %; Mar Picante sale distorsionado por el arroz, ver la siguiente viñeta). Se probaron los 403 por empresa
+  y las validaciones, y se revisó la vista en el navegador (claro y oscuro).
+- Hallazgo de datos (ver `updates/pendientes.md`): 4 insumos con costo promedio incoherente. El más grave es
+  ARROZ X KG (041964, `Costo` 15,840.38 vs `CosReal` 3.20), presente en 1,507 platos de Mar Picante: con el
+  costo promedio, el food cost de Mar Picante sale en 2,892 %, y con el último costo en 28.9 %. La vista lo
+  avisa y ofrece cambiar a último costo.
+- Estado: ✅ implementado y probado en local; pendiente desplegar (reiniciar el servidor por los endpoints nuevos).
+
 ---
 
 ## 7. Próximos pasos
@@ -1644,6 +1692,9 @@ en la carpeta `public/`.
 13. Sesiones persistentes: ✅ desplegadas y verificadas el 15/12/2026. Queda confirmar con Francisco Senmache
     que ya graba esquemas de Ingresos VS Egresos sin "No autorizado". Si en los logs de Render aparece "la tabla
     dbo.Sesiones_Web no existe", las sesiones están en memoria: ejecutar `sql/setup_sesiones_web.sql` y reiniciar.
+14. Costo VS Venta: commit y despliegue (reiniciar el servidor por los endpoints `/api/costeo/*`). Las tablas
+    `CP_CostosExtra` y `CP_Parametros` ya existen en Azure SQL. Asignar el permiso `costeo_platos` a otros roles
+    si corresponde y pedir volver a iniciar sesión. Revisar con el cliente el costo del ARROZ X KG (041964).
 
 ---
 
@@ -1656,7 +1707,7 @@ en la carpeta `public/`.
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados e Ingresos VS Egresos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` y `style.css` en `20261215`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261223`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

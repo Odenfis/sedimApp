@@ -12,6 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
     <link rel="stylesheet" href="style.css?v=20261215">
+    <link rel="stylesheet" href="css/costeo-platos.css?v=20261223">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
@@ -147,6 +148,20 @@
                         <!-- NUEVA OPCIÓN -->
                         <li onclick="showView('subida-nube')" title="Auditoria Subida Nube">
                             <i class="fas fa-cloud-arrow-up"></i> <span>Auditoria Subida Nube</span>
+                        </li>
+                    </ul>
+                        </li>
+                        <li class="has-submenu" data-module="costeo_platos">
+                            <button class="submenu-toggle" type="button" onclick="toggleSubmenu(this)"
+                                title="Costeo de Platos" aria-expanded="false">
+                        <div class="submenu-label">
+                            <i class="fas fa-bowl-food"></i> <span>Costeo de Platos</span>
+                        </div>
+                        <i class="fas fa-chevron-down arrow-icon"></i>
+                            </button>
+                    <ul class="submenu">
+                        <li onclick="showView('costeo-costo-venta')" data-module="costeo_platos" title="Costo VS Venta">
+                            <i class="fas fa-scale-unbalanced-flip"></i> <span>Costo VS Venta</span>
                         </li>
                     </ul>
                         </li>
@@ -1386,6 +1401,137 @@
             </div>
 
             <!-- ESTADOS RESULTADOS: ESTADO RESULTADOS RESTAURANTE -->
+            <!-- VISTA: COSTEO DE PLATOS › COSTO VS VENTA -->
+            <div id="view-costeo-costo-venta" class="view-section er-view cp-view" style="display:none;">
+                <header><h1><i class="fas fa-bowl-food"></i> Costeo de Platos: Costo VS Venta</h1></header>
+                <div class="report-top-bar cb-top-bar er-top-bar cp-top-bar">
+                    <div class="cb-filter-grid cp-filter-grid">
+                        <div class="filter-mini"><label for="cp-empresa">EMPRESA</label><select id="cp-empresa"></select></div>
+                        <div class="filter-mini"><label for="cp-desde">DESDE</label><input type="date" id="cp-desde"></div>
+                        <div class="filter-mini"><label for="cp-hasta">HASTA</label><input type="date" id="cp-hasta"></div>
+                        <div class="filter-mini"><label for="cp-costo-base">COSTO DE INSUMOS</label>
+                            <select id="cp-costo-base">
+                                <option value="promedio">Costo promedio</option>
+                                <option value="ultimo">Último costo</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="cb-actions er-actions cp-actions">
+                        <button class="btn-save" id="cp-btn-generar" type="button" onclick="cpGenerar()"><i class="fas fa-play"></i> Generar</button>
+                        <button class="btn-save cp-btn-param" id="cp-btn-param" type="button" onclick="cpAbrirParametros()" disabled><i class="fas fa-sliders"></i> Parámetros</button>
+                        <button class="btn-save cb-excel" id="cp-btn-excel" type="button" onclick="cpExportar('excel', this)" disabled><i class="fas fa-file-excel"></i> Excel</button>
+                        <button class="btn-save cb-pdf" id="cp-btn-pdf" type="button" onclick="cpExportar('pdf', this)" disabled><i class="fas fa-file-pdf"></i> PDF</button>
+                    </div>
+                </div>
+
+                <section class="er-hero cp-hero" aria-labelledby="cp-hero-title">
+                    <div class="er-hero-icon cp-hero-icon" aria-hidden="true"><i class="fas fa-plate-wheat"></i></div>
+                    <div class="er-hero-text">
+                        <h2 id="cp-hero-title">Costo VS Venta</h2>
+                        <p class="er-hero-company" id="cp-hero-empresa">Seleccione una empresa</p>
+                        <p class="er-hero-meta"><span><i class="far fa-calendar" aria-hidden="true"></i> Período: <strong id="cp-hero-periodo">—</strong></span><span class="er-hero-sep" aria-hidden="true">|</span><span><i class="fas fa-basket-shopping" aria-hidden="true"></i> Insumos: <strong id="cp-hero-base">—</strong></span><span class="er-hero-sep" aria-hidden="true">|</span><span><i class="fas fa-bullseye" aria-hidden="true"></i> Food cost objetivo: <strong id="cp-hero-objetivo">—</strong></span></p>
+                    </div>
+                    <div class="er-hero-badge" id="cp-hero-badge" hidden></div>
+                </section>
+
+                <div class="er-status" id="cp-status" role="status" hidden></div>
+
+                <div id="cp-content" hidden>
+                    <div class="cp-alert" id="cp-alert" hidden></div>
+                    <div class="cp-kpi-grid" id="cp-kpis"></div>
+
+                    <div class="cp-tabs" role="tablist" aria-label="Vistas del estudio">
+                        <button type="button" role="tab" class="cp-tab active" data-cp-tab="carta" aria-selected="true"><i class="fas fa-utensils"></i> La carta</button>
+                        <button type="button" role="tab" class="cp-tab" data-cp-tab="menu" aria-selected="false"><i class="fas fa-chess-board"></i> Ingeniería de menú</button>
+                        <button type="button" role="tab" class="cp-tab" data-cp-tab="ranking" aria-selected="false"><i class="fas fa-ranking-star"></i> Ranking de contribución</button>
+                    </div>
+
+                    <section class="cp-panel" id="cp-panel-carta" role="tabpanel">
+                        <div class="cp-toolbar">
+                            <div class="cp-search"><i class="fas fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="cp-buscar" placeholder="Buscar plato o código…" aria-label="Buscar plato"></div>
+                            <select id="cp-linea" aria-label="Línea"><option value="">Todas las líneas</option></select>
+                            <select id="cp-orden" aria-label="Ordenar por">
+                                <option value="venta">Más vendidos (S/)</option>
+                                <option value="contribucion">Mayor contribución</option>
+                                <option value="foodcost">Mayor food cost</option>
+                                <option value="margen">Menor margen</option>
+                                <option value="nombre">Nombre A–Z</option>
+                            </select>
+                            <label class="cp-switch"><input type="checkbox" id="cp-solo-vendidos" checked> <span>Solo vendidos</span></label>
+                            <div class="cp-view-toggle" role="group" aria-label="Modo de vista">
+                                <button type="button" class="active" data-cp-modo="grid" title="Tarjetas" aria-label="Tarjetas"><i class="fas fa-grip"></i></button>
+                                <button type="button" data-cp-modo="tabla" title="Tabla" aria-label="Tabla"><i class="fas fa-table-list"></i></button>
+                            </div>
+                        </div>
+                        <div class="cp-chips" id="cp-chips" role="group" aria-label="Filtrar por estado"></div>
+                        <div class="cp-grid" id="cp-grid"></div>
+                        <div class="cp-table-wrap" id="cp-table-wrap" hidden>
+                            <table class="cp-table">
+                                <thead><tr>
+                                    <th scope="col">Plato</th><th scope="col">Costo</th><th scope="col">PventaMa</th><th scope="col">Margen</th>
+                                    <th scope="col">Food cost</th><th scope="col">Unid.</th><th scope="col">Venta neta</th><th scope="col">Contribución</th><th scope="col">Estado</th>
+                                </tr></thead>
+                                <tbody id="cp-table-body"></tbody>
+                            </table>
+                        </div>
+                        <p class="cp-empty" id="cp-empty" hidden><i class="fas fa-bowl-rice"></i> No hay platos con esos filtros.</p>
+                        <div class="cp-more"><button type="button" class="btn-save cp-btn-ghost" id="cp-ver-mas" hidden>Ver más platos</button><small id="cp-contador"></small></div>
+                    </section>
+
+                    <section class="cp-panel" id="cp-panel-menu" role="tabpanel" hidden>
+                        <div class="cp-menu-grid">
+                            <div class="er-card cp-card">
+                                <div class="er-card-head"><h3><i class="fas fa-chess-board" aria-hidden="true"></i> Popularidad VS margen</h3><small id="cp-menu-sub">Cada punto es un plato vendido en el período. Toque un punto para ver su ficha.</small></div>
+                                <div class="cp-scatter-stage"><canvas id="cp-chart-menu" aria-label="Matriz de ingeniería de menú"></canvas></div>
+                            </div>
+                            <div class="cp-quadrants" id="cp-quadrants"></div>
+                        </div>
+                    </section>
+
+                    <section class="cp-panel" id="cp-panel-ranking" role="tabpanel" hidden>
+                        <div class="cp-ranking-grid">
+                            <div class="er-card cp-card"><div class="er-card-head"><h3><i class="fas fa-trophy" aria-hidden="true"></i> Top 10: los que más aportan</h3><small>Contribución = venta neta − costo × unidades</small></div><div class="cp-rank-list" id="cp-rank-top"></div></div>
+                            <div class="er-card cp-card"><div class="er-card-head"><h3><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> Los 10 que menos aportan</h3><small>Candidatos a revisar receta, porción o precio</small></div><div class="cp-rank-list" id="cp-rank-bottom"></div></div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <!-- FICHA DEL PLATO (Costo VS Venta) -->
+            <div class="cp-drawer-backdrop" id="cp-drawer-backdrop" hidden onclick="cpCerrarFicha()"></div>
+            <aside class="cp-drawer" id="cp-drawer" aria-hidden="true" aria-labelledby="cp-ficha-nombre" role="dialog">
+                <header class="cp-drawer-head">
+                    <div class="cp-dish-icon" id="cp-ficha-icono" aria-hidden="true"><i class="fas fa-bowl-food"></i></div>
+                    <div class="cp-drawer-title">
+                        <small id="cp-ficha-codigo"></small>
+                        <h2 id="cp-ficha-nombre">Plato</h2>
+                        <span id="cp-ficha-linea"></span>
+                    </div>
+                    <span class="cp-badge" id="cp-ficha-estado"></span>
+                    <button type="button" class="cp-drawer-close" onclick="cpCerrarFicha()" aria-label="Cerrar ficha"><i class="fas fa-xmark"></i></button>
+                </header>
+                <div class="cp-drawer-body" id="cp-drawer-body"></div>
+            </aside>
+
+            <!-- PARÁMETROS DEL ESTUDIO -->
+            <div class="modal" id="cp-modal-param" style="display:none;">
+                <div class="modal-content cp-modal-param">
+                    <span class="close" onclick="cpCerrarParametros()">&times;</span>
+                    <h2><i class="fas fa-sliders"></i> Parámetros del estudio</h2>
+                    <p class="cp-help">Se guardan por empresa y se aplican a todos los platos.</p>
+                    <form id="cp-form-param">
+                        <label for="cp-p-objetivo">Food cost objetivo (%)</label>
+                        <input type="number" id="cp-p-objetivo" min="1" max="99" step="0.5" required>
+                        <label for="cp-p-alerta">Food cost de alerta (%)</label>
+                        <input type="number" id="cp-p-alerta" min="1" max="99" step="0.5" required>
+                        <label for="cp-p-indirecto">Costo indirecto general (% sobre la receta)</label>
+                        <input type="number" id="cp-p-indirecto" min="0" max="99" step="0.5" required>
+                        <p class="cp-help">Ejemplo: 3 % para mermas o insumos menores que no figuran en las recetas.</p>
+                        <div class="modal-actions"><button type="submit" class="btn-save" id="cp-p-guardar">Guardar</button></div>
+                    </form>
+                </div>
+            </div>
+
             <div id="view-estado-resultados-restaurante" class="view-section er-view" style="display:none;">
                 <header><h1><i class="fas fa-scale-balanced"></i> Estado Resultados Restaurante</h1></header>
                 <div class="report-top-bar cb-top-bar er-top-bar">
@@ -1822,7 +1968,8 @@
     </div>
 
     <script src="js/ive-agrupacion.js?v=20261211"></script>
-    <script src="script.js?v=20261215"></script>
+    <script src="script.js?v=20261223"></script>
+    <script src="js/costeo-platos.js?v=20261223"></script>
 </body>
 
 </html>

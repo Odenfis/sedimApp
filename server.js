@@ -3479,5 +3479,241 @@ app.post('/api/reports/seguimiento-abonos/export/:formato', isAuthenticated, req
     } catch (error) { console.error('Error exportación abonos:', error); res.status(error.status || 500).json({ message: error.status ? error.message : 'Error al exportar movimientos' }); }
 });
 
+// =========== COSTEO DE PLATOS: COSTO VS VENTA ===========
+// Lee Productos (tipo 3 platos, 1/2 insumos), Recetas, Lineas, Clases, Tablas 536 y las ventas con la
+// misma lógica que dbo.v_ventas100 (Power BI "Ventas_top"). Escribe solo en sus tablas propias
+// (dbo.CP_CostosExtra, dbo.CP_Parametros; ver sql/setup_costeo_platos.sql).
+const costeoPlatos = require('./lib/costeo-platos-report');
+const CP_ERROR_SIN_TABLA = 208;
+const CP_SIN_TABLA_MSG = 'Para guardar costos personalizados, ejecute primero sql/setup_costeo_platos.sql en la base de datos.';
+
+// Ventas por plato (réplica de v_ventas100: día operativo hasta las 6 a. m., sin anulados ni tickets no cancelados).
+const CP_VENTAS_CTE = `
+    WITH v AS (
+        SELECT d.Codpro, d.Cantidad, d.Subtotal, d.Costo,
+               CASE WHEN DATEPART(HOUR, t.Fecha) < 6 THEN CAST(DATEADD(DAY, -1, t.Fecha) AS DATE) ELSE CAST(t.Fecha AS DATE) END AS Fecha
+        FROM dbo.Docdet d
+        INNER JOIN dbo.Doccab c ON c.numero = d.numero AND c.Empresa = d.empresa AND c.Turno = d.turno
+        INNER JOIN dbo.Ticket_c t ON t.NroTicket = c.NroPedido
+        INNER JOIN dbo.Empleados e ON e.Codemp = t.Mozo
+        WHERE c.Eliminado = 0 AND c.Total > 0 AND c.Empresa = @empresa
+          AND t.NroTicket NOT IN (SELECT Nro FROM dbo.v_Tickets_no_Cancelados)
+          AND c.Fecha >= DATEADD(DAY, -2, @inicio) AND c.Fecha < DATEADD(DAY, 2, @fin)
+          AND (@codpro IS NULL OR d.Codpro = @codpro)
+    )`;
+
+function cpAutorizar(req, res, empresaValor) {
+    if (!tienePermiso(req, 'costeo_platos')) { res.status(403).json({ message: 'Sin permisos de Costeo de Platos' }); return null; }
+    if (!empresaValor) { res.status(400).json({ message: 'Seleccione una empresa' }); return null; }
+    return exigirEmpresa(req, res, empresaValor, 'tabla200_numero');
+}
+
+function cpError(res, error, contexto) {
+    if (error.number === CP_ERROR_SIN_TABLA) return res.status(503).json({ message: CP_SIN_TABLA_MSG });
+    if (!error.status) console.error(contexto, error);
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'Error en el estudio Costo VS Venta' });
+}
+
+async function cpConsultaOpcional(promesa) {
+    try { return { disponible: true, recordset: (await promesa).recordset }; }
+    catch (e) {
+        if (e.number === CP_ERROR_SIN_TABLA) return { disponible: false, recordset: [] };
+        throw e;
+    }
+}
+
+async function cpCargarDatos(f, empresa, codpro = null) {
+    const pool = await getConnection();
+    if (!pool) throw new Error('No se pudo conectar a la base de datos');
+    const prefijo = String(empresa.codigo_producto || '').trim();
+    if (!/^\d{2}$/.test(prefijo)) { const e = new Error('Empresa sin código de producto configurado'); e.status = 400; throw e; }
+    const req = () => pool.request().input('prefijo', sql.VarChar(4), prefijo).input('codpro', sql.Char(10), codpro);
+    const filtroPlato = codpro ? 'AND P.CodPro = @codpro' : '';
+    const ventasReq = () => req().input('empresa', sql.Int, f.empresa).input('inicio', sql.Date, f.fechaInicio).input('fin', sql.Date, f.fechaFin);
+
+    const pPlatos = req().query(`
+        SELECT P.CodPro, P.Nombre, P.Clinea, L.Descripcion AS Linea, P.Clase AS CodClase, C.Descripcion AS Clase,
+               P.Afecto, P.Costo, P.PventaMa, P.Eliminado
+        FROM dbo.Productos P
+        LEFT JOIN dbo.Lineas L ON L.CodLinea = P.Clinea
+        LEFT JOIN dbo.Clases C ON C.CodClase = P.Clase
+        WHERE P.Tipo = 3 AND P.CodPro LIKE @prefijo + '%' ${filtroPlato}`);
+    // Recetas de los platos de la empresa y de todos los insumos tipo 2 (subrecetas; en Cocineria vienen de 07).
+    const pRecetas = req().query(`
+        SELECT R.codProd, R.CodInsumo, R.Cantidad, R.unimed
+        FROM dbo.Recetas R
+        WHERE ${codpro ? 'R.codProd = @codpro' : "R.codProd LIKE @prefijo + '%'"}
+           OR R.codProd IN (SELECT CodPro FROM dbo.Productos WHERE Tipo = 2)`);
+    const pInsumos = pool.request().query(`
+        SELECT P.CodPro, P.Nombre, P.Tipo, P.Unimed, P.Costo, P.CosReal, P.Eliminado
+        FROM dbo.Productos P WHERE P.CodPro IN (SELECT CodInsumo FROM dbo.Recetas)`);
+    const pUnidades = pool.request().query('SELECT n_numero, c_describe, conversion FROM dbo.Tablas WHERE n_codtabla = 536');
+    const pIgv = pool.request().query("SELECT TOP 1 n_valor FROM dbo.Valores WHERE c_valor = 'Igvv'");
+    const pVentas = ventasReq().query(`${CP_VENTAS_CTE}
+        SELECT Codpro, SUM(Cantidad) AS unidades, SUM(Subtotal) AS ventaTotal, SUM(Costo * Cantidad) AS costoErp
+        FROM v WHERE Fecha BETWEEN @inicio AND @fin GROUP BY Codpro`);
+    const pExtras = cpConsultaOpcional(req().query(`
+        SELECT Id, CodPro, Concepto, Tipo, Valor, Icono FROM dbo.CP_CostosExtra
+        WHERE Activo = 1 AND ${codpro ? 'CodPro = @codpro' : "CodPro LIKE @prefijo + '%'"} ORDER BY Id`));
+    const pParametros = cpConsultaOpcional(pool.request().input('empresa', sql.Int, f.empresa)
+        .query('SELECT FoodCostObjetivo, FoodCostAlerta, CostoIndirectoPct FROM dbo.CP_Parametros WHERE Empresa = @empresa'));
+
+    const [platos, recetas, insumos, unidades, igv, ventas, extras, parametros] =
+        await Promise.all([pPlatos, pRecetas, pInsumos, pUnidades, pIgv, pVentas, pExtras, pParametros]);
+    return {
+        platos: platos.recordset, recetas: recetas.recordset, insumos: insumos.recordset, unidades: unidades.recordset,
+        igvvPct: igv.recordset[0] ? Number(igv.recordset[0].n_valor) : 10.5, ventas: ventas.recordset,
+        extras: extras.recordset, parametros: costeoPlatos.normalizarParametros(parametros.recordset[0]),
+        tablasDisponibles: extras.disponible && parametros.disponible
+    };
+}
+
+async function cpObtenerReporte(req, empresa, generadoPor) {
+    const f = costeoPlatos.validarFiltros(req.body);
+    const data = await cpCargarDatos(f, empresa);
+    return costeoPlatos.buildReport(data, { filtros: f, empresa: empresa.nombre_visible || empresa.nombre_ventas, generadoPor });
+}
+
+// Empresa del plato (prefijo del código) y verificación de que sea un plato (tipo 3) autorizado.
+async function cpPlatoAutorizado(req, res, codpro) {
+    if (!tienePermiso(req, 'costeo_platos')) { res.status(403).json({ message: 'Sin permisos de Costeo de Platos' }); return null; }
+    const cod = String(codpro || '').trim();
+    if (!/^[0-9A-Za-z]{1,10}$/.test(cod)) { res.status(400).json({ message: 'Código de plato no válido' }); return null; }
+    if (!exigirEmpresa(req, res, cod.slice(0, 2), 'codigo_producto')) return null;
+    const pool = await getConnection();
+    const result = await pool.request().input('cod', sql.Char(10), cod).query('SELECT TOP 1 Tipo FROM dbo.Productos WHERE CodPro = @cod');
+    if (!result.recordset[0]) { res.status(404).json({ message: 'Plato no encontrado' }); return null; }
+    if (Number(result.recordset[0].Tipo) !== 3) { res.status(400).json({ message: 'El producto no es un plato (tipo 3)' }); return null; }
+    return cod;
+}
+
+app.post('/api/costeo/costo-venta', isAuthenticated, async (req, res) => {
+    const empresa = cpAutorizar(req, res, req.body?.empresa);
+    if (!empresa) return;
+    try {
+        const report = await cpObtenerReporte(req, empresa);
+        delete report.generadoPor;
+        res.json(report);
+    } catch (e) { cpError(res, e, 'Error en Costo VS Venta:'); }
+});
+
+app.post('/api/costeo/costo-venta/plato', isAuthenticated, async (req, res) => {
+    const empresa = cpAutorizar(req, res, req.body?.empresa);
+    if (!empresa) return;
+    try {
+        const f = costeoPlatos.validarFiltros(req.body);
+        const codpro = String(req.body?.codpro || '').trim();
+        if (!codpro || codpro.slice(0, 2) !== String(empresa.codigo_producto).trim()) return res.status(400).json({ message: 'El plato no pertenece a la empresa seleccionada' });
+        const data = await cpCargarDatos(f, empresa, codpro);
+        // Tendencia mensual de los últimos 12 meses hasta la fecha final.
+        const fin = new Date(`${f.fechaFin}T00:00:00Z`);
+        let inicio = new Date(Date.UTC(fin.getUTCFullYear(), fin.getUTCMonth() - 11, 1)).toISOString().slice(0, 10);
+        if (inicio < '2025-01-01') inicio = '2025-01-01';
+        const pool = await getConnection();
+        const tendencia = await pool.request().input('empresa', sql.Int, f.empresa).input('inicio', sql.Date, inicio)
+            .input('fin', sql.Date, f.fechaFin).input('codpro', sql.Char(10), codpro)
+            .query(`${CP_VENTAS_CTE}
+                SELECT YEAR(Fecha) AS anio, MONTH(Fecha) AS mes, SUM(Cantidad) AS unidades, SUM(Subtotal) AS ventaTotal,
+                       SUM(Costo * Cantidad) AS costoErp
+                FROM v WHERE Fecha BETWEEN @inicio AND @fin GROUP BY YEAR(Fecha), MONTH(Fecha)`);
+        data.tendencia = tendencia.recordset;
+        res.json(costeoPlatos.buildDetalle(data, { filtros: f, codPro: codpro }));
+    } catch (e) { cpError(res, e, 'Error en detalle Costo VS Venta:'); }
+});
+
+async function cpExportar(req, res, formato) {
+    const empresa = cpAutorizar(req, res, req.body?.empresa);
+    if (!empresa) return;
+    try {
+        const user = usuarioActual(req);
+        const report = await cpObtenerReporte(req, empresa, user.nombre || user.usuario);
+        const isExcel = formato === 'excel';
+        const buffer = isExcel ? await costeoPlatos.createExcelBuffer(report) : await costeoPlatos.createPdfBuffer(report);
+        res.setHeader('Content-Type', isExcel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${costeoPlatos.reportFilename(report, isExcel ? 'xlsx' : 'pdf')}"`);
+        res.setHeader('Content-Length', buffer.length);
+        res.send(Buffer.from(buffer));
+    } catch (e) { cpError(res, e, `Error exportando Costo VS Venta a ${formato}:`); }
+}
+app.post('/api/costeo/costo-venta/export/excel', isAuthenticated, (req, res) => cpExportar(req, res, 'excel'));
+app.post('/api/costeo/costo-venta/export/pdf', isAuthenticated, (req, res) => cpExportar(req, res, 'pdf'));
+
+// Costos personalizados por plato (dbo.CP_CostosExtra). El borrado es lógico (Activo = 0).
+app.post('/api/costeo/extras', isAuthenticated, async (req, res) => {
+    try {
+        const cod = await cpPlatoAutorizado(req, res, req.body?.codpro);
+        if (!cod) return;
+        const x = costeoPlatos.validarExtra(req.body);
+        const user = usuarioActual(req);
+        const pool = await getConnection();
+        const result = await pool.request().input('cod', sql.Char(10), cod).input('concepto', sql.NVarChar(80), x.concepto)
+            .input('tipo', sql.VarChar(5), x.tipo).input('valor', sql.Decimal(12, 4), x.valor).input('icono', sql.VarChar(40), x.icono)
+            .input('usuario', sql.NVarChar(100), user.nombre || user.usuario)
+            .query(`INSERT INTO dbo.CP_CostosExtra (CodPro, Concepto, Tipo, Valor, Icono, UsuarioCrea)
+                    OUTPUT INSERTED.Id VALUES (@cod, @concepto, @tipo, @valor, @icono, @usuario)`);
+        res.status(201).json({ id: result.recordset[0].Id, message: 'Costo agregado' });
+    } catch (e) { cpError(res, e, 'Error guardando costo personalizado:'); }
+});
+
+async function cpExtraAutorizado(req, res) {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ message: 'Costo no válido' }); return null; }
+    if (!tienePermiso(req, 'costeo_platos')) { res.status(403).json({ message: 'Sin permisos de Costeo de Platos' }); return null; }
+    const pool = await getConnection();
+    const result = await pool.request().input('id', sql.Int, id).query('SELECT Id, CodPro FROM dbo.CP_CostosExtra WHERE Id = @id AND Activo = 1');
+    const row = result.recordset[0];
+    if (!row) { res.status(404).json({ message: 'El costo no existe o fue eliminado' }); return null; }
+    if (!exigirEmpresa(req, res, String(row.CodPro).trim().slice(0, 2), 'codigo_producto')) return null;
+    return row;
+}
+
+app.put('/api/costeo/extras/:id', isAuthenticated, async (req, res) => {
+    try {
+        const row = await cpExtraAutorizado(req, res);
+        if (!row) return;
+        const x = costeoPlatos.validarExtra(req.body);
+        const user = usuarioActual(req);
+        const pool = await getConnection();
+        await pool.request().input('id', sql.Int, row.Id).input('concepto', sql.NVarChar(80), x.concepto)
+            .input('tipo', sql.VarChar(5), x.tipo).input('valor', sql.Decimal(12, 4), x.valor).input('icono', sql.VarChar(40), x.icono)
+            .input('usuario', sql.NVarChar(100), user.nombre || user.usuario)
+            .query(`UPDATE dbo.CP_CostosExtra SET Concepto = @concepto, Tipo = @tipo, Valor = @valor, Icono = @icono,
+                    UsuarioMod = @usuario, FechaMod = SYSUTCDATETIME() WHERE Id = @id`);
+        res.json({ message: 'Costo actualizado' });
+    } catch (e) { cpError(res, e, 'Error actualizando costo personalizado:'); }
+});
+
+app.delete('/api/costeo/extras/:id', isAuthenticated, async (req, res) => {
+    try {
+        const row = await cpExtraAutorizado(req, res);
+        if (!row) return;
+        const user = usuarioActual(req);
+        const pool = await getConnection();
+        await pool.request().input('id', sql.Int, row.Id).input('usuario', sql.NVarChar(100), user.nombre || user.usuario)
+            .query('UPDATE dbo.CP_CostosExtra SET Activo = 0, UsuarioMod = @usuario, FechaMod = SYSUTCDATETIME() WHERE Id = @id');
+        res.json({ message: 'Costo eliminado' });
+    } catch (e) { cpError(res, e, 'Error eliminando costo personalizado:'); }
+});
+
+// Parámetros del estudio por empresa (dbo.CP_Parametros).
+app.put('/api/costeo/parametros', isAuthenticated, async (req, res) => {
+    const empresa = cpAutorizar(req, res, req.body?.empresa);
+    if (!empresa) return;
+    try {
+        const p = costeoPlatos.validarParametros(req.body);
+        const user = usuarioActual(req);
+        const pool = await getConnection();
+        await pool.request().input('empresa', sql.Int, Number(empresa.tabla200_numero))
+            .input('fo', sql.Decimal(5, 2), p.foodCostObjetivo).input('fa', sql.Decimal(5, 2), p.foodCostAlerta)
+            .input('ci', sql.Decimal(5, 2), p.costoIndirectoPct).input('usuario', sql.NVarChar(100), user.nombre || user.usuario)
+            .query(`MERGE dbo.CP_Parametros AS t USING (SELECT @empresa AS Empresa) AS s ON t.Empresa = s.Empresa
+                    WHEN MATCHED THEN UPDATE SET FoodCostObjetivo = @fo, FoodCostAlerta = @fa, CostoIndirectoPct = @ci,
+                        Usuario = @usuario, FechaMod = SYSUTCDATETIME()
+                    WHEN NOT MATCHED THEN INSERT (Empresa, FoodCostObjetivo, FoodCostAlerta, CostoIndirectoPct, Usuario)
+                        VALUES (@empresa, @fo, @fa, @ci, @usuario);`);
+        res.json({ message: 'Parámetros guardados', parametros: { ...p, personalizados: true } });
+    } catch (e) { cpError(res, e, 'Error guardando parámetros de costeo:'); }
+});
+
 //-------FINAL
 app.listen(PORT, () => console.log(`Servidor en puerto ${PORT}`));

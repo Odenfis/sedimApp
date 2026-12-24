@@ -173,3 +173,37 @@ del reporte, volver a ella y presionar Guardar. Las dos pestañas comparten la c
 **15/12/2026 — Implementado, desplegado y verificado en producción** (commits `05e9d50` y `93b3a3b`; ver
 `updates/progress.md` §6). La tabla `Sesiones_Web` ya registra las sesiones. Falta que Francisco confirme
 que ya graba sin "No autorizado".
+
+---
+
+## 23/12/2026 — Costo VS Venta: datos de costos y recetas para revisar con el cliente
+
+Encontrado al construir Costeo de Platos › Costo VS Venta. No se modificó ningún dato del ERP: el estudio
+solo marca estos casos.
+
+### 1. Insumos con costo promedio (`Costo`) incoherente con el último costo (`CosReal`), más de 10 veces
+
+| Insumo | Costo promedio | Último costo |
+|---|---|---|
+| 041964 ARROZ X KG | 15,840.3767 | 3.1996 |
+| 042290 CAFE INSTANTANEO | 0.5276 | 25.4237 |
+| 070369 AGUA TONICA | 0.0141 | 3.7288 |
+| 041792 X SUDADO NORMAL | 0.0444 | 14.8492 |
+
+- El arroz está en 1,507 platos de Mar Picante. Con el costo promedio, el food cost de Mar Picante en
+  noviembre sale en 2,892 %; con el último costo, en 28.9 %.
+- [ ] Confirmar con el cliente el costo correcto de cada insumo y corregirlo en Productos (desde el ERP o con un
+  script con respaldo).
+
+### 2. Recetas con unidades o costos que no cuadran
+
+- Insumos registrados en Onzas, pero con el costo de la botella entera (por ejemplo, LICOR KAHLUA a 59.75 por
+  "onza" en Abruzzo, RUSO NEGRO).
+- Cantidades que parecen estar en la unidad equivocada (por ejemplo, LOMO SALTADO de Cocineria: 0.38 Gramos de
+  X PAPA).
+- Bebidas con insumos en Litros y receta en Unidad (por ejemplo, MARACUYA POR VASO 0.5 Unidad de un insumo de
+  S/ 40 por litro): salen en "Pérdida".
+- Platos vendidos sin receta en noviembre: Cocineria 80, Mar Picante 71, Abruzzo 67.
+- [ ] Revisar con el cliente los platos marcados como "Pérdida" o con aviso de unidad y corregir sus recetas
+  en Gestión Recetas.
+

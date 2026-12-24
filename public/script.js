@@ -400,6 +400,8 @@ function showView(viewName) {
         if (viewName === 'estado-resultados-restaurante') inicializarEstadoResultados();
 
         if (viewName === 'ingresos-egresos') inicializarIngresosEgresos();
+
+        if (viewName === 'costeo-costo-venta' && typeof cpInicializar === 'function') cpInicializar();
     }
 
     // 4. Activar visualmente el ítem
