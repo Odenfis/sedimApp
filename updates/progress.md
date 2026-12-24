@@ -1683,6 +1683,18 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Estado: ✅ implementado, probado en local y con visto bueno del usuario; subido a `main` el
   24/12/2026; falta verificar el despliegue. No requiere pasos en la base: `CT_Cargas` y `CT_Prueba` ya existen en Azure SQL.
 
+**24/12/2026** — Subir a Tablas Documentos: rediseño visual
+- Solo aspecto: no cambian `server.js`, `lib/carga-tablas.js`, la base ni las reglas (analizar → probar → confirmar → subir).
+- Cabecera como la de Estados de Resultados, línea de 4 pasos (actual, hecho, con error), zona de archivo, guía visual del
+  Excel, plantillas siempre visibles, resumen del análisis, tarjeta por hoja con interruptor y opciones explicadas,
+  tarjeta de subida con candado hasta que la prueba sale bien, y resultado con barra por tabla.
+- Dos agregados de uso: se puede arrastrar el `.xlsx`, y al cambiar opciones después de una prueba se avisa que hay que
+  volver a probar (antes quedaba a la vista el mensaje de la prueba anterior).
+- Archivos: `public/dashboard.html`, `public/js/carga-tablas.js`, `public/css/carga-tablas.css` (`?v=20261224b`).
+- Verificado en Chrome con respuestas simuladas, sin tocar Azure SQL (claro, oscuro y móvil): el mismo recorrido envía
+  peticiones idénticas a las de la versión anterior. Suite 114/114.
+- Estado: ✅ implementado y probado en local; pendiente de visto bueno, commit y despliegue.
+
 ---
 
 ## 7. Próximos pasos
@@ -1733,7 +1745,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261224`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261224`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261224b`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

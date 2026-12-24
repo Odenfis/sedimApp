@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
     <link rel="stylesheet" href="style.css?v=20261215">
     <link rel="stylesheet" href="css/costeo-platos.css?v=20261223">
-    <link rel="stylesheet" href="css/carga-tablas.css?v=20261224">
+    <link rel="stylesheet" href="css/carga-tablas.css?v=20261224b">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
@@ -1082,49 +1082,96 @@
             </div>
 
             <!-- VISTA: SUBIR A TABLAS DOCUMENTOS (solo Administrador) -->
-            <div id="view-carga-tablas" class="view-section" style="display:none;">
+            <div id="view-carga-tablas" class="view-section er-view ct-view" style="display:none;">
                 <header>
                     <h1>Auditoría: Subir a Tablas Documentos</h1>
                 </header>
-                <div class="ct-panel">
-                    <h2>1. Elige el archivo Excel</h2>
-                    <p>Cada hoja debe llamarse igual que su tabla y tener los nombres de columna en la fila 1. Solo se agregan registros nuevos.</p>
-                    <div class="ct-fila">
-                        <input type="file" id="ct-archivo" accept=".xlsx" aria-label="Archivo Excel">
-                        <button class="btn-save" id="ct-analizar" type="button" disabled>Analizar</button>
+
+                <section class="er-hero" aria-labelledby="ct-hero-title">
+                    <div class="er-hero-icon" aria-hidden="true"><i class="fas fa-file-arrow-up"></i></div>
+                    <div class="er-hero-text">
+                        <h2 id="ct-hero-title">Del Excel a la base</h2>
+                        <p class="er-hero-company">Cada hoja se carga en la tabla del mismo nombre</p>
+                        <p class="er-hero-meta"><span><i class="fas fa-plus" aria-hidden="true"></i> Solo agrega registros nuevos</span><span class="er-hero-sep" aria-hidden="true">|</span><span><i class="fas fa-weight-hanging" aria-hidden="true"></i> Máximo <strong>10 MB</strong> y <strong>20,000 filas</strong> por hoja</span></p>
                     </div>
-                    <details class="ct-plantilla">
-                        <summary>Descargar una plantilla</summary>
-                        <p>Las columnas de código salen en formato texto para no perder los ceros iniciales.</p>
-                        <div class="ct-fila">
-                            <input type="text" id="ct-tablas" list="ct-lista-tablas" placeholder="Doccab" aria-label="Nombre de la tabla">
-                            <datalist id="ct-lista-tablas"></datalist>
-                            <button class="btn-save" id="ct-agregar" type="button">Agregar tabla</button>
-                            <button class="btn-save" id="ct-descargar" type="button" disabled>Descargar plantilla</button>
-                        </div>
-                        <div id="ct-elegidas" class="ct-fila"></div>
-                    </details>
-                </div>
+                </section>
+
+                <ol class="ct-pasos" id="ct-pasos" aria-label="Pasos de la carga">
+                    <li class="ct-paso" data-icono="fa-file-excel"><span class="ct-paso-icono" aria-hidden="true"><i class="fas fa-file-excel"></i></span><div><strong>1. Archivo</strong><small>Elige el Excel</small></div></li>
+                    <li class="ct-paso" data-icono="fa-list-check"><span class="ct-paso-icono" aria-hidden="true"><i class="fas fa-list-check"></i></span><div><strong>2. Revisión</strong><small>Mira qué hojas suben</small></div></li>
+                    <li class="ct-paso" data-icono="fa-flask"><span class="ct-paso-icono" aria-hidden="true"><i class="fas fa-flask"></i></span><div><strong>3. Prueba</strong><small>Ensaya sin grabar</small></div></li>
+                    <li class="ct-paso" data-icono="fa-database"><span class="ct-paso-icono" aria-hidden="true"><i class="fas fa-database"></i></span><div><strong>4. Subida</strong><small>Graba en la base</small></div></li>
+                </ol>
+
                 <div id="ct-mensaje" class="ct-mensaje" role="status" hidden></div>
-                <div id="ct-revision" hidden>
-                    <h2>2. Revisa las hojas</h2>
-                    <div id="ct-hojas"></div>
-                    <div class="ct-panel">
-                        <h2>3. Prueba y sube</h2>
-                        <p>La prueba hace la carga completa y la revierte. Si sale bien, se habilita la subida.</p>
-                        <div class="ct-fila">
-                            <button class="btn-save" id="ct-probar" type="button">Probar sin grabar</button>
-                            <button class="btn-save" id="ct-subir" type="button" disabled>Subir a la base</button>
+
+                <div class="ct-inicio">
+                    <section class="ct-panel" aria-labelledby="ct-titulo-archivo">
+                        <h2 id="ct-titulo-archivo">1. Elige el archivo Excel</h2>
+                        <div class="ct-zona" id="ct-zona">
+                            <input type="file" id="ct-archivo" accept=".xlsx" aria-label="Archivo Excel">
+                            <label for="ct-archivo">
+                                <span class="ct-zona-icono" aria-hidden="true"><i class="fas fa-cloud-arrow-up" id="ct-zona-icono"></i></span>
+                                <span class="ct-zona-texto"><strong id="ct-zona-titulo">Arrastra tu Excel aquí</strong><small id="ct-zona-detalle">o haz clic para buscarlo (.xlsx)</small></span>
+                            </label>
                         </div>
-                        <div id="ct-confirmar" class="ct-confirmar" hidden>
+                        <button class="ct-btn ct-btn-principal ct-btn-ancho" id="ct-analizar" type="button" disabled><i class="fas fa-magnifying-glass-chart" aria-hidden="true"></i> Analizar</button>
+                    </section>
+
+                    <section class="ct-panel" aria-labelledby="ct-titulo-guia">
+                        <h2 id="ct-titulo-guia">Cómo debe venir el Excel</h2>
+                        <div class="ct-guia" role="img" aria-label="Ejemplo de Excel: los nombres de columna van en la fila 1 y la hoja se llama Docdet, igual que su tabla.">
+                            <div class="ct-guia-fila ct-guia-cab"><span>1</span><b>Empresa</b><b>Turno</b><b>Numero</b><em>Fila 1: columnas</em></div>
+                            <div class="ct-guia-fila"><span>2</span><i></i><i></i><i></i><em>Tus registros</em></div>
+                            <div class="ct-guia-fila"><span>3</span><i></i><i></i><i></i><em></em></div>
+                            <div class="ct-guia-hojas"><b>Docdet</b><em>Hoja: nombre de la tabla</em></div>
+                        </div>
+                        <div class="ct-plantilla">
+                            <h3><i class="fas fa-file-arrow-down" aria-hidden="true"></i> Descargar una plantilla</h3>
+                            <p>Las columnas de código salen en formato texto para no perder los ceros iniciales.</p>
+                            <div class="ct-fila">
+                                <input type="text" id="ct-tablas" list="ct-lista-tablas" placeholder="Doccab" aria-label="Nombre de la tabla">
+                                <datalist id="ct-lista-tablas"></datalist>
+                                <button class="ct-btn" id="ct-agregar" type="button"><i class="fas fa-plus" aria-hidden="true"></i> Agregar tabla</button>
+                            </div>
+                            <div id="ct-elegidas" class="ct-fila"></div>
+                            <button class="ct-btn" id="ct-descargar" type="button" disabled><i class="fas fa-download" aria-hidden="true"></i> Descargar plantilla</button>
+                        </div>
+                    </section>
+                </div>
+
+                <div id="ct-revision" hidden>
+                    <h2 class="ct-seccion">2. Revisa las hojas</h2>
+                    <div id="ct-resumen" class="ct-resumen"></div>
+                    <div id="ct-hojas"></div>
+
+                    <h2 class="ct-seccion">Prueba y sube</h2>
+                    <div class="ct-acciones">
+                        <section class="ct-panel ct-accion" aria-labelledby="ct-titulo-probar">
+                            <span class="ct-accion-icono" aria-hidden="true"><i class="fas fa-flask"></i></span>
+                            <div><h3 id="ct-titulo-probar">3. Prueba</h3>
+                                <p>Hace la carga completa y la revierte. No se graba nada.</p>
+                                <button class="ct-btn ct-btn-principal" id="ct-probar" type="button"><i class="fas fa-play" aria-hidden="true"></i> Probar sin grabar</button></div>
+                        </section>
+                        <section class="ct-panel ct-accion ct-accion-subir" id="ct-accion-subir" aria-labelledby="ct-titulo-subir">
+                            <span class="ct-accion-icono" aria-hidden="true"><i class="fas fa-lock" id="ct-candado"></i></span>
+                            <div><h3 id="ct-titulo-subir">4. Subida</h3>
+                                <p id="ct-subir-ayuda">Se habilita cuando la prueba sale bien.</p>
+                                <button class="ct-btn ct-btn-subir" id="ct-subir" type="button" disabled aria-describedby="ct-subir-ayuda"><i class="fas fa-database" aria-hidden="true"></i> Subir a la base</button></div>
+                        </section>
+                    </div>
+                    <div id="ct-confirmar" class="ct-confirmar" role="group" aria-labelledby="ct-confirmar-titulo" hidden>
+                        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+                        <div>
+                            <h3 id="ct-confirmar-titulo">¿Subir a la base real?</h3>
                             <p id="ct-confirmar-texto"></p>
                             <div class="ct-fila">
-                                <button class="btn-save" id="ct-confirmar-si" type="button">Sí, subir los registros</button>
-                                <button class="ct-secundario" id="ct-confirmar-no" type="button">Cancelar</button>
+                                <button class="ct-btn ct-btn-subir" id="ct-confirmar-si" type="button">Sí, subir los registros</button>
+                                <button class="ct-btn" id="ct-confirmar-no" type="button">Cancelar</button>
                             </div>
                         </div>
-                        <div id="ct-resultado"></div>
                     </div>
+                    <div id="ct-resultado"></div>
                 </div>
             </div>
 
@@ -2021,7 +2068,7 @@
     <script src="js/ive-agrupacion.js?v=20261211"></script>
     <script src="script.js?v=20261224"></script>
     <script src="js/costeo-platos.js?v=20261223"></script>
-    <script src="js/carga-tablas.js?v=20261224"></script>
+    <script src="js/carga-tablas.js?v=20261224b"></script>
 </body>
 
 </html>
