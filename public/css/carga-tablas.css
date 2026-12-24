@@ -1,0 +1,27 @@
+#view-carga-tablas h2 { font-size: 1.05rem; margin: 0 0 8px; color: var(--text-color); }
+#view-carga-tablas p { color: var(--text-secondary); margin: 0 0 12px; }
+.ct-panel, .ct-hoja { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+.ct-fila { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ct-fila input, .ct-hoja select { background: var(--input-bg); color: var(--text-color); border: 1px solid var(--input-border); border-radius: 6px; padding: 8px 10px; max-width: 100%; }
+#view-carga-tablas button:disabled { opacity: .5; cursor: not-allowed; }
+.ct-plantilla { margin-top: 16px; }
+.ct-plantilla summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
+#ct-elegidas { margin-top: 10px; }
+.ct-chip, .ct-secundario { background: transparent; color: var(--text-color); border: 1px solid var(--input-border); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+.ct-mensaje { border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); border-radius: 8px; padding: 12px 16px; margin-bottom: 18px; }
+.ct-mensaje.error { border-color: var(--red-status); }
+.ct-mensaje.ok { border-color: var(--green-status); }
+.ct-cab { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; color: var(--text-color); }
+.ct-cab label { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.ct-estado.ok { color: var(--green-status); }
+.ct-estado.error { color: var(--red-status); }
+.ct-estado { font-weight: 600; color: var(--text-secondary); }
+.ct-opciones { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0; color: var(--text-color); }
+.ct-hoja ul, #ct-resultado ul { margin: 10px 0; padding-left: 20px; color: var(--text-color); }
+.ct-hoja .ct-errores { max-height: 220px; overflow: auto; }
+.ct-tabla { overflow-x: auto; margin-top: 10px; }
+.ct-tabla table { border-collapse: collapse; font-size: .85rem; width: 100%; }
+.ct-tabla th, .ct-tabla td { border: 1px solid var(--border-color); padding: 6px 10px; text-align: left; white-space: nowrap; color: var(--text-color); }
+.ct-tabla th { background: var(--table-header-bg); color: var(--table-header-text); }
+.ct-confirmar { border: 1px solid var(--accent); border-radius: 8px; padding: 14px; margin-top: 14px; }
+#view-carga-tablas .ct-confirmar p { color: var(--text-color); }

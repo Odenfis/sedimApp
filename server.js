@@ -18,6 +18,7 @@ const {
 const { parseOffsetCliente, metadatosTimezone, etiquetaUtc } = require('./lib/timezone');
 const { crearLimitador } = require('./lib/rate-limiter');
 const { MssqlSessionStore } = require('./lib/mssql-session-store');
+const cargaTablas = require('./lib/carga-tablas');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -3713,6 +3714,115 @@ app.put('/api/costeo/parametros', isAuthenticated, async (req, res) => {
                         VALUES (@empresa, @fo, @fa, @ci, @usuario);`);
         res.json({ message: 'Parámetros guardados', parametros: { ...p, personalizados: true } });
     } catch (e) { cpError(res, e, 'Error guardando parámetros de costeo:'); }
+});
+
+// ==========================================
+//  AUDITORÍA › SUBIR A TABLAS DOCUMENTOS (solo Administrador)
+//  Ver lib/carga-tablas.js. Requiere sql/setup_carga_tablas.sql.
+// ==========================================
+let ctOcupado = false;
+
+// Conexión propia y limpia por carga: necesita más tiempo de espera que el resto de la app, y las tablas
+// temporales e IDENTITY_INSERT quedan vivos en la conexión, así que no se puede reutilizar.
+function ctConexionCarga() {
+    return new sql.ConnectionPool({
+        user: process.env.DB_USER, password: process.env.DB_PASS, server: process.env.DB_SERVER, database: process.env.DB_NAME,
+        requestTimeout: 180000, pool: { max: 1, min: 0 }, options: { encrypt: true, trustServerCertificate: false }
+    }).connect();
+}
+
+function ctSoloAdmin(req, res, next) {
+    if (esAdministrador(usuarioActual(req))) return next();
+    res.status(403).json({ message: 'Solo Administrador' });
+}
+
+const ctLeerArchivo = express.raw({
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', limit: cargaTablas.MAX_BYTES
+});
+function ctArchivo(req, res, next) {
+    ctLeerArchivo(req, res, err => {
+        if (!err) return next();
+        const grande = err.type === 'entity.too.large';
+        res.status(grande ? 413 : 400).json({ message: grande ? 'El archivo supera el máximo de 10 MB.' : 'No se pudo recibir el archivo.' });
+    });
+}
+
+function ctError(res, e, contexto) {
+    if (!e.status || e.causa) console.error(contexto, e.causa || e);
+    res.status(e.status || 500).json({ message: e.status ? e.message : 'No se pudo completar la operación. No se grabó nada.' });
+}
+
+app.get('/api/auditoria/carga-tablas/tablas', isAuthenticated, ctSoloAdmin, async (req, res) => {
+    try {
+        const catalogo = await cargaTablas.leerCatalogo(await getConnection());
+        res.json([...catalogo.values()].map(t => t.nombre).filter(n => !cargaTablas.tablaBloqueada(n)));
+    } catch (e) { ctError(res, e, 'Error listando tablas:'); }
+});
+
+app.get('/api/auditoria/carga-tablas/plantilla', isAuthenticated, ctSoloAdmin, async (req, res) => {
+    try {
+        const nombres = [...new Set(String(req.query.tablas || '').split(',').map(cargaTablas.clave).filter(Boolean))];
+        if (!nombres.length || nombres.length > 30) return res.status(400).json({ message: 'Elige entre 1 y 30 tablas.' });
+        const catalogo = await cargaTablas.leerCatalogo(await getConnection());
+        const tablas = nombres.map(n => catalogo.get(n));
+        if (tablas.some(t => !t || cargaTablas.tablaBloqueada(t.nombre))) return res.status(400).json({ message: 'Una de las tablas no existe o no está permitida.' });
+        const buffer = await cargaTablas.crearPlantilla(tablas);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', 'attachment; filename="Plantilla_Tablas.xlsx"');
+        res.send(buffer);
+    } catch (e) { ctError(res, e, 'Error creando plantilla:'); }
+});
+
+app.post('/api/auditoria/carga-tablas/analizar', isAuthenticated, ctSoloAdmin, ctArchivo, async (req, res) => {
+    try {
+        const catalogo = await cargaTablas.leerCatalogo(await getConnection());
+        const hojas = await cargaTablas.analizarArchivo(req.body, catalogo);
+        res.json({
+            hash: cargaTablas.hashArchivo(req.body),
+            hojas: hojas.map(h => cargaTablas.resumenHoja(h, h.tabla && catalogo.get(cargaTablas.clave(h.tabla))))
+        });
+    } catch (e) { ctError(res, e, 'Error analizando Excel:'); }
+});
+
+// Query: modo=probar|subir, hash (del análisis), archivo, hojas = JSON [{ hoja, repetidas, conservarIdentidad }]
+app.post('/api/auditoria/carga-tablas/ejecutar', isAuthenticated, ctSoloAdmin, ctArchivo, async (req, res) => {
+    if (ctOcupado) return res.status(409).json({ message: 'Hay otra carga en curso. Espera a que termine.' });
+    ctOcupado = true;
+    let pool = null;
+    try {
+        const { modo } = req.query;
+        if (!['probar', 'subir'].includes(modo)) throw cargaTablas.errorCarga(400, 'Modo no válido.');
+        let elegidas;
+        try { elegidas = JSON.parse(req.query.hojas); } catch { elegidas = null; }
+        if (!Array.isArray(elegidas) || !elegidas.length
+            || elegidas.some(h => !h || typeof h.hoja !== 'string' || !['bloquear', 'omitir', 'insertar'].includes(h.repetidas))) {
+            throw cargaTablas.errorCarga(400, 'Marca al menos una hoja para subir.');
+        }
+        if (!Buffer.isBuffer(req.body)) throw cargaTablas.errorCarga(400, 'No se recibió el archivo Excel.');
+        const hash = cargaTablas.hashArchivo(req.body);
+        if (hash !== req.query.hash) throw cargaTablas.errorCarga(409, 'El archivo cambió después del análisis. Vuelve a analizarlo.');
+
+        const catalogo = await cargaTablas.leerCatalogo(await getConnection());
+        const opciones = Object.fromEntries(elegidas.map(h => [cargaTablas.clave(h.hoja), { conservarIdentidad: h.conservarIdentidad === true }]));
+        const hojas = (await cargaTablas.analizarArchivo(req.body, catalogo, opciones)).filter(h => cargaTablas.clave(h.hoja) in opciones);
+        const malas = hojas.filter(h => h.estado !== 'ok');
+        if (malas.length || hojas.length !== elegidas.length) {
+            const e = malas[0]?.errores[0];
+            throw cargaTablas.errorCarga(400, malas[0]
+                ? `La hoja ${malas[0].hoja} no se puede subir${e ? `: ${e.fila ? `fila ${e.fila}, ` : ''}${e.columna ? `${e.columna}: ` : ''}${e.mensaje}` : '.'}`
+                : 'Una de las hojas marcadas no está en el archivo.');
+        }
+        const user = usuarioActual(req);
+        pool = await ctConexionCarga();
+        res.json(await cargaTablas.ejecutarCarga({
+            pool, sql, hojas, catalogo, grabar: modo === 'subir',
+            repetidas: Object.fromEntries(elegidas.map(h => [cargaTablas.clave(h.hoja), h.repetidas])),
+            registro: { usuario: String(user.usuario || user.nombre).slice(0, 100), archivo: String(req.query.archivo || 'sin nombre').slice(0, 260), hash }
+        }));
+    } catch (e) { ctError(res, e, 'Error en carga de tablas:'); } finally {
+        await pool?.close().catch(() => {});
+        ctOcupado = false;
+    }
 });
 
 //-------FINAL

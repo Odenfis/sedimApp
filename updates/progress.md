@@ -103,6 +103,8 @@ en la carpeta `public/`.
 | `IvE_Esquemas` | Esquemas de agrupación de Ingresos VS Egresos por empresa (`reglas` JSON, predeterminado, `version` para concurrencia). Creada el 11/12/2026 con `sql/setup_ingresos_egresos.sql` |
 | `CP_CostosExtra` | **Nueva (23/12/2026).** Costos personalizados por plato para Costo VS Venta: `Id` (identity), `CodPro` (FK a `Productos`), `Concepto`, `Tipo` (`MONTO` = S/ por plato, `PCT` = % de la receta), `Valor`, `Icono`, `Activo` (borrado lógico), `UsuarioCrea`/`FechaCrea`, `UsuarioMod`/`FechaMod`. Índice `IX_CP_CostosExtra_CodPro`. Script `sql/setup_costeo_platos.sql` |
 | `CP_Parametros` | **Nueva (23/12/2026).** Parámetros de Costo VS Venta por empresa (`Empresa` = `tabla200_numero`, PK): `FoodCostObjetivo` (30 por defecto), `FoodCostAlerta` (38), `CostoIndirectoPct` (0), `Usuario`, `FechaMod`. Script `sql/setup_costeo_platos.sql` |
+| `CT_Cargas` | **Nueva (24/12/2026).** Registro de Subir a Tablas Documentos: fecha (UTC), usuario, archivo, SHA256, detalle por tabla (JSON) y total insertado. Script `sql/setup_carga_tablas.sql` |
+| `CT_Prueba` | **Nueva (24/12/2026).** Tabla para ensayar cargas sin tocar el ERP. Mismo script |
 
 Vista usada por Costo VS Venta: `v_ventas100` (ventas por plato desde 2025, usada en el Power BI "Ventas_top v2").
 La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empresa, fechas y plato con índice.
@@ -147,6 +149,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 | **Reportes — Estadística de Venta** | `GET /api/reports/ventas-estadistica`, `GET /api/reports/ventas-estadistica/rango`, `POST /api/reports/ventas-estadistica/export/excel`, `POST /api/reports/ventas-estadistica/export/pdf` | ✅ Implementado con alcance por empresa |
 | **Reportes — Ventas por Tipo de Mesa** | `POST /api/reports/ventas-mesas`, `/detalle`, `/horas`, `/export/excel`, `/export/pdf` | ✅ Implementado con alcance por empresa; pestaña Análisis por horas |
 | **Estados Resultados — Estado Resultados Restaurante** | `POST /api/reports/estado-resultados`, `/export/excel`, `/export/pdf` | ✅ v1 (Resumen de resultados); permiso `estados_resultados` + alcance por empresa |
+| **Auditoría — Subir a Tablas Documentos** | `GET /api/auditoria/carga-tablas/tablas`, `/plantilla`; `POST /api/auditoria/carga-tablas/analizar`, `/ejecutar?modo=probar\|subir` | ✅ Implementado (24/12/2026); solo Administrador |
 | **Costeo de Platos — Costo VS Venta** | `POST /api/costeo/costo-venta`, `/plato`, `/export/excel`, `/export/pdf`; `POST/PUT/DELETE /api/costeo/extras(/:id)`; `PUT /api/costeo/parametros` | ✅ Implementado (23/12/2026); permiso `costeo_platos` + alcance por empresa; tablas `CP_CostosExtra` y `CP_Parametros` |
 | **Estados Resultados — Ingresos VS Egresos** | `POST /api/reports/ingresos-egresos`, `/export/excel`, `/export/pdf`; CRUD `/api/reports/ingresos-egresos/esquemas` (+ `/:id/predeterminado`) | ✅ Implementado; agrupaciones personalizables por empresa; tabla `IvE_Esquemas` creada en Azure SQL (11/12/2026) |
 
@@ -1658,6 +1661,28 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   avisa y ofrece cambiar a último costo.
 - Estado: ✅ implementado y probado en local; pendiente desplegar (reiniciar el servidor por los endpoints nuevos).
 
+**24/12/2026** — Auditoría › Subir a Tablas Documentos (solo Administrador)
+- Sube un `.xlsx`: cada hoja se empareja con la tabla de `dbo` del mismo nombre y la fila 1 con sus columnas. Flujo:
+  Analizar → Probar sin grabar (inserción real con ROLLBACK) → confirmar → Subir, todo en una transacción.
+- Solo inserta. Sin botón para deshacer: queda el registro en `CT_Cargas`. Límites: 10 MB y 20,000 filas por hoja.
+- Si un registro ya existe: detener (por defecto) u omitir. Se compara por clave primaria o índice único; si la
+  tabla no tiene (`Docdet`), por todas las columnas del Excel, y ahí también se puede insertar de nuevo.
+- En esa comparación el texto vacío equivale a NULL: Excel no los distingue y, sin esto, las líneas ya existentes de
+  `Docdet` pasaban por nuevas.
+- Texto obligatorio vacío: se graba como texto vacío con aviso (`Docdet.Lote` estaba vacío en las 5,000 filas muestreadas). En números, fechas
+  y claves es error. Las columnas clave deben venir en el Excel aunque tengan valor por defecto (`Doccab.Empresa`).
+- Plantilla descargable por tabla (hasta 30): códigos en formato texto para no perder ceros iniciales; las columnas
+  obligatorias van en azul oscuro.
+- Autonuméricas: las genera la base, salvo que se marque conservar las del Excel.
+- Protegidas: usuarios, roles, permisos, empresas, accesos, sesiones, `Actualizaciones_ERP` y `CT_Cargas`.
+- Cada carga abre y cierra su propia conexión: las tablas temporales sobreviven en una conexión reutilizada.
+- Archivos: `lib/carga-tablas.js`, `test/carga-tablas.test.js` (8 pruebas; suite 114/114), `server.js`,
+  `public/js/carga-tablas.js`, `public/css/carga-tablas.css`, `sql/setup_carga_tablas.sql`.
+- Verificado en local contra Azure SQL: grabación solo en `CT_Prueba`; Doccab, Docdet y Caja solo en modo prueba.
+  Se borraron los datos de prueba.
+- Estado: ✅ implementado, probado en local y con visto bueno del usuario; subido a `main` el
+  24/12/2026; falta verificar el despliegue. No requiere pasos en la base: `CT_Cargas` y `CT_Prueba` ya existen en Azure SQL.
+
 ---
 
 ## 7. Próximos pasos
@@ -1692,9 +1717,10 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 13. Sesiones persistentes: ✅ desplegadas y verificadas el 15/12/2026. Queda confirmar con Francisco Senmache
     que ya graba esquemas de Ingresos VS Egresos sin "No autorizado". Si en los logs de Render aparece "la tabla
     dbo.Sesiones_Web no existe", las sesiones están en memoria: ejecutar `sql/setup_sesiones_web.sql` y reiniciar.
-14. Costo VS Venta: commit y despliegue (reiniciar el servidor por los endpoints `/api/costeo/*`). Las tablas
+14. Costo VS Venta: subido a `main` el 24/12/2026 (`b0bf5ed`); verificar el despliegue (reiniciar el servidor por los endpoints `/api/costeo/*`). Las tablas
     `CP_CostosExtra` y `CP_Parametros` ya existen en Azure SQL. Asignar el permiso `costeo_platos` a otros roles
     si corresponde y pedir volver a iniciar sesión. Revisar con el cliente el costo del ARROZ X KG (041964).
+15. Subir a Tablas Documentos: subido a `main` el 24/12/2026; verificar el despliegue (reiniciar el servidor por los endpoints `/api/auditoria/carga-tablas/*`).
 
 ---
 
@@ -1705,9 +1731,9 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   a Azure SQL; el backend lee de BD vía `/api/structure`.
 - Las sesiones web se guardan en Azure SQL (`Sesiones_Web`) desde el 15/12/2026: reiniciar el servidor ya no
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
-- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados e Ingresos VS Egresos; aún no
+- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261223`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261224`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

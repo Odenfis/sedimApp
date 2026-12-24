@@ -402,6 +402,8 @@ function showView(viewName) {
         if (viewName === 'ingresos-egresos') inicializarIngresosEgresos();
 
         if (viewName === 'costeo-costo-venta' && typeof cpInicializar === 'function') cpInicializar();
+
+        if (viewName === 'carga-tablas' && typeof ctInicializar === 'function') ctInicializar();
     }
 
     // 4. Activar visualmente el ítem
