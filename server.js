@@ -3774,14 +3774,27 @@ app.get('/api/auditoria/carga-tablas/plantilla', isAuthenticated, ctSoloAdmin, a
 });
 
 app.post('/api/auditoria/carga-tablas/analizar', isAuthenticated, ctSoloAdmin, ctArchivo, async (req, res) => {
+    let pool = null;
     try {
         const catalogo = await cargaTablas.leerCatalogo(await getConnection());
         const hojas = await cargaTablas.analizarArchivo(req.body, catalogo);
+        // Si esta consulta falla, el análisis sigue: Probar y Subir repiten el control.
+        let existencia = null;
+        if (hojas.some(h => h.estado === 'ok')) {
+            try {
+                pool = await ctConexionCarga();
+                existencia = await cargaTablas.revisarExistencia({ pool, sql, hojas, catalogo });
+            } catch (e) { console.error('Error revisando existentes:', e); }
+        }
         res.json({
-            hash: cargaTablas.hashArchivo(req.body),
-            hojas: hojas.map(h => cargaTablas.resumenHoja(h, h.tabla && catalogo.get(cargaTablas.clave(h.tabla))))
+            hash: cargaTablas.hashArchivo(req.body), revisado: Boolean(existencia),
+            aviso: existencia && cargaTablas.avisoMezcla(hojas, existencia),
+            hojas: hojas.map(h => ({
+                ...cargaTablas.resumenHoja(h, h.tabla && catalogo.get(cargaTablas.clave(h.tabla))),
+                existencia: existencia?.[cargaTablas.clave(h.hoja)] || null
+            }))
         });
-    } catch (e) { ctError(res, e, 'Error analizando Excel:'); }
+    } catch (e) { ctError(res, e, 'Error analizando Excel:'); } finally { await pool?.close().catch(() => {}); }
 });
 
 // Query: modo=probar|subir, hash (del análisis), archivo, hojas = JSON [{ hoja, repetidas, conservarIdentidad }]

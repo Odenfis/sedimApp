@@ -149,7 +149,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 | **Reportes — Estadística de Venta** | `GET /api/reports/ventas-estadistica`, `GET /api/reports/ventas-estadistica/rango`, `POST /api/reports/ventas-estadistica/export/excel`, `POST /api/reports/ventas-estadistica/export/pdf` | ✅ Implementado con alcance por empresa |
 | **Reportes — Ventas por Tipo de Mesa** | `POST /api/reports/ventas-mesas`, `/detalle`, `/horas`, `/export/excel`, `/export/pdf` | ✅ Implementado con alcance por empresa; pestaña Análisis por horas |
 | **Estados Resultados — Estado Resultados Restaurante** | `POST /api/reports/estado-resultados`, `/export/excel`, `/export/pdf` | ✅ v1 (Resumen de resultados); permiso `estados_resultados` + alcance por empresa |
-| **Auditoría — Subir a Tablas Documentos** | `GET /api/auditoria/carga-tablas/tablas`, `/plantilla`; `POST /api/auditoria/carga-tablas/analizar`, `/ejecutar?modo=probar\|subir` | ✅ Implementado (24/12/2026); solo Administrador |
+| **Auditoría — Subir a Tablas Documentos** | `GET /api/auditoria/carga-tablas/tablas`, `/plantilla`; `POST /api/auditoria/carga-tablas/analizar`, `/ejecutar?modo=probar\|subir` | ✅ Implementado (24/12/2026), con rediseño visual del mismo día; reconoce documentos ya subidos en `Caja` y `Pagos_Tickets` (25/12/2026, pendiente de desplegar); solo Administrador |
 | **Costeo de Platos — Costo VS Venta** | `POST /api/costeo/costo-venta`, `/plato`, `/export/excel`, `/export/pdf`; `POST/PUT/DELETE /api/costeo/extras(/:id)`; `PUT /api/costeo/parametros` | ✅ Implementado (23/12/2026); permiso `costeo_platos` + alcance por empresa; tablas `CP_CostosExtra` y `CP_Parametros` |
 | **Estados Resultados — Ingresos VS Egresos** | `POST /api/reports/ingresos-egresos`, `/export/excel`, `/export/pdf`; CRUD `/api/reports/ingresos-egresos/esquemas` (+ `/:id/predeterminado`) | ✅ Implementado; agrupaciones personalizables por empresa; tabla `IvE_Esquemas` creada en Azure SQL (11/12/2026) |
 
@@ -1659,7 +1659,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   ARROZ X KG (041964, `Costo` 15,840.38 vs `CosReal` 3.20), presente en 1,507 platos de Mar Picante: con el
   costo promedio, el food cost de Mar Picante sale en 2,892 %, y con el último costo en 28.9 %. La vista lo
   avisa y ofrece cambiar a último costo.
-- Estado: ✅ implementado y probado en local; pendiente desplegar (reiniciar el servidor por los endpoints nuevos).
+- Estado: ✅ subido a `main` el 24/12/2026 (`b0bf5ed`) y en producción, confirmado por el usuario.
 
 **24/12/2026** — Auditoría › Subir a Tablas Documentos (solo Administrador)
 - Sube un `.xlsx`: cada hoja se empareja con la tabla de `dbo` del mismo nombre y la fila 1 con sus columnas. Flujo:
@@ -1681,7 +1681,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Verificado en local contra Azure SQL: grabación solo en `CT_Prueba`; Doccab, Docdet y Caja solo en modo prueba.
   Se borraron los datos de prueba.
 - Estado: ✅ implementado, probado en local y con visto bueno del usuario; subido a `main` el
-  24/12/2026; falta verificar el despliegue. No requiere pasos en la base: `CT_Cargas` y `CT_Prueba` ya existen en Azure SQL.
+  24/12/2026 y en producción, confirmado por el usuario. No requiere pasos en la base: `CT_Cargas` y `CT_Prueba` ya existen en Azure SQL.
 
 **24/12/2026** — Subir a Tablas Documentos: rediseño visual
 - Solo aspecto: no cambian `server.js`, `lib/carga-tablas.js`, la base ni las reglas (analizar → probar → confirmar → subir).
@@ -1693,7 +1693,64 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Archivos: `public/dashboard.html`, `public/js/carga-tablas.js`, `public/css/carga-tablas.css` (`?v=20261224b`).
 - Verificado en Chrome con respuestas simuladas, sin tocar Azure SQL (claro, oscuro y móvil): el mismo recorrido envía
   peticiones idénticas a las de la versión anterior. Suite 114/114.
-- Estado: ✅ implementado y probado en local; pendiente de visto bueno, commit y despliegue.
+- Ajustes durante la revisión: el paso 1 se marca al entrar; el interruptor apagado se distingue (`input:read-only` de
+  `style.css` también alcanza a casillas y radios); en móvil, iconos de pasos redondos y mensaje fijo sin tapar el menú.
+- Estado: ✅ implementado, probado en local y con visto bueno del usuario; subido a `main` el 24/12/2026
+  (`8ca7da1`); falta verificar el despliegue.
+
+**25/12/2026** — Corrección de datos: fecha de 66 boletas en `Doccab`
+- A pedido del usuario, `Fecha` pasó de 22/12/2026 a 23/12/2026 en B001-152418 a B001-152483 (Empresa 2, Turno 2).
+- Verificado en Azure SQL: 66 filas con la fecha nueva y las demás columnas sin cambios.
+- Para deshacer: `sql/respaldos/doccab_fecha_B001-152418_152483_deshacer_2026-12-25.sql`.
+- Mismo cambio, el mismo día, en 7 documentos más: F001-012473 a F001-012475 y N002-003783 a N002-003786 (Empresa 2, Turno 2).
+  Para deshacer: `sql/respaldos/doccab_fecha_F001-012473_N002-003786_deshacer_2026-12-25.sql`.
+- Luego, también a pedido del usuario, mismo cambio de día (se conservó la hora) en `Ticket_c` (73) y `Pagos_Tickets` (71), tickets
+  T001-261447 a T001-261522, y en `Caja` (15 filas de esas boletas y facturas).
+  Para deshacer: `sql/respaldos/tickets_pagos_caja_fecha_T001-261447_261522_deshacer_2026-12-25.sql`.
+- Por último, `ventas_Est`: 71 filas de esos documentos (Cocineria, turno 2) pasaron al 23/12, en `Fecha` (hora 23:59 conservada) y `Dia`.
+  Para deshacer: `sql/respaldos/ventas_est_fecha_cocineria_deshacer_2026-12-25.sql`.
+- Con la confirmación del usuario de que esas ventas son del 23/12: los 4 abonos de `CtaBanco` del cierre D001-077730 (6,074.40) y
+  `CtaCliente.FechaF` de los 73 documentos (7,600.85) también pasaron al 23/12. Banco + efectivo (1,526.45) = ventas del turno.
+  Para deshacer: `sql/respaldos/ctabanco_D001-077730_ctacliente_fecha_deshacer_2026-12-25.sql`.
+
+**25/12/2026** — Corrección de datos: Mar Picante 1, ventas del 21/12 que pasan al 22/12
+- A pedido del usuario, `Fecha` pasó del 21 al 22/12/2026 (misma hora) en `Doccab` (73), `Ticket_c` (73), `Pagos_Tickets` (76) y `Caja` (35):
+  B001-238992 a 239056, F001-033824 a 033830, N003-005318 y tickets T002-098456 a 098531 (Empresa 4, turno 1).
+  Para deshacer: `sql/respaldos/mar_picante_1_fecha_21_a_22_deshacer_2026-12-25.sql`.
+- También pasaron al 22/12: `ventas_Est` (76 filas, 14,038.50, en `Fecha` y `Dia`), `CtaBanco` cierre D001-077684 (8,300.00) y
+  `CtaCliente.FechaF` (73 documentos). Banco + efectivo (5,738.50) = ventas del turno.
+  Para deshacer: `sql/respaldos/mar_picante_1_ventas_est_banco_cliente_21_a_22_deshacer_2026-12-25.sql`.
+- Revisado Mar Picante 1 del 01/10 al 24/12/2026: no hay otro cierre corrido un día.
+
+**25/12/2026** — Corrección de datos: 3 cierres de Cocineria y Abruzzo corridos un día
+- A pedido del usuario, pasaron al día siguiente (misma hora) en las 7 tablas (`Doccab`, `Ticket_c`, `Pagos_Tickets`, `Caja`, `ventas_Est` con
+  `Dia`, `CtaBanco` y `CtaCliente.FechaF`):
+  - Cocineria turno 2, T001-261335 a 261399 (6,515.35; cierre D001-077686): 21→22/12.
+  - Abruzzo, T005-030438 a 030486 (7,448.00; cierre D001-077683): 21→22/12.
+  - Abruzzo, T005-030487 a 030541 (8,313.50; cierre D001-077731): 22→23/12.
+- Verificado: las demás columnas sin cambios y banco + efectivo = ventas en cada cierre. No se tocaron documentos de 2022, 2023 y 2025 con la misma numeración.
+- Para deshacer: `sql/respaldos/cocineria_abruzzo_3_cierres_fecha_deshacer_2026-12-25.sql`.
+- Conforme del usuario el 25/12/2026. Cocineria no tiene ventas del turno 1 el 24/12 porque no trabajó ese turno.
+- Posible causa (sin confirmar): `sp_abonos_banco` pone 23:59 del día anterior a todo cierre hecho entre las 00:00 y las 14:59 (hora de Perú;
+  el código comenta que antes el límite era 12). Un turno de día cerrado antes de las 15:00 quedaría con fecha de ayer. Falta contrastarlo con la hora
+  real de esos cierres y ver si el resto del ERP usa la misma regla. Por decisión del usuario, el procedimiento se deja como está.
+
+**25/12/2026** — Subir a Tablas Documentos: reconocer documentos ya subidos en `Caja` y `Pagos_Tickets`
+- Problema: su única clave es autonumérica (`Numero`, `Operacion`) y la base genera números nuevos. Solo se detectaban filas idénticas en todo; si
+  cambiaba la fecha u otro dato, un documento ya subido pasaba por nuevo.
+- Solución: reglas fijas en `REGLAS_DOCUMENTO` (`lib/carga-tablas.js`). `Pagos_Tickets` por `NroTicket`; `Caja` por `Documento + Tipo + Razon + Cajero +
+  TipoCaja` (el documento solo se repite entre empresas y años). Se comparan cantidad de filas y montos; la fecha no cuenta.
+- Ya existe igual: se detiene o se omite. Existe con otro monto o cantidad de filas, o solo como eliminado: siempre se detiene.
+- `Caja` sin `Documento`: solo avisa (decisión del usuario), salvo que la fila sea idéntica a una de la base, que se sigue detectando como antes.
+- Conservar los números del Excel se detiene si el número ya pertenece a otro registro.
+- Analizar consulta la base (solo lectura) y muestra por hoja cuántos registros son nuevos, ya existen o difieren, y avisa si unas hojas ya están y
+  otras no. Si esa consulta falla, el análisis sigue. Probar y Subir repiten el control dentro de la transacción.
+- Archivos: `lib/carga-tablas.js`, `server.js`, `public/js/carga-tablas.js`, `public/css/carga-tablas.css`, `public/dashboard.html` (`?v=20261225`), pruebas.
+- Verificado: suite 116/116; Excel real de Mar Picante solo con Analizar (Caja 35 de 35, Pagos_Tickets 71 tickets de 71); grabación y casos de conflicto
+  en tablas de prueba propias, ya borradas; pantalla en Chrome con respuestas simuladas (claro, oscuro y móvil).
+- Estado: ✅ implementado y probado en local; el commit y el despliegue los hace el usuario (requiere reiniciar el servidor; sin pasos en la base).
+  Falta probar la pantalla con una sesión real.
+- Otra etapa: `CtaCliente` tiene el mismo problema; su regla se definirá aparte porque no tiene columna de empresa.
 
 ---
 
@@ -1729,10 +1786,17 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 13. Sesiones persistentes: ✅ desplegadas y verificadas el 15/12/2026. Queda confirmar con Francisco Senmache
     que ya graba esquemas de Ingresos VS Egresos sin "No autorizado". Si en los logs de Render aparece "la tabla
     dbo.Sesiones_Web no existe", las sesiones están en memoria: ejecutar `sql/setup_sesiones_web.sql` y reiniciar.
-14. Costo VS Venta: subido a `main` el 24/12/2026 (`b0bf5ed`); verificar el despliegue (reiniciar el servidor por los endpoints `/api/costeo/*`). Las tablas
+14. Costo VS Venta: ✅ en producción (24/12/2026, `b0bf5ed`), confirmado por el usuario. Las tablas
     `CP_CostosExtra` y `CP_Parametros` ya existen en Azure SQL. Asignar el permiso `costeo_platos` a otros roles
     si corresponde y pedir volver a iniciar sesión. Revisar con el cliente el costo del ARROZ X KG (041964).
-15. Subir a Tablas Documentos: subido a `main` el 24/12/2026; verificar el despliegue (reiniciar el servidor por los endpoints `/api/auditoria/carga-tablas/*`).
+15. Subir a Tablas Documentos: ✅ en producción (24/12/2026, `0bbaaea`), confirmado por el usuario. El rediseño visual se
+    subió a `main` el 24/12/2026 (`8ca7da1`): verificar el despliegue. Solo cambia `public/`, sin pasos en la base ni
+    endpoints nuevos.
+16. Subir a Tablas Documentos, reconocimiento por documento (25/12/2026): hacer commit y desplegar reiniciando el servidor, incluidos los
+    scripts para deshacer de `sql/respaldos/` del 25/12/2026. Después, analizar con una sesión real un Excel ya subido: `Caja` y
+    `Pagos_Tickets` deben figurar como ya existentes. No hace falta pulsar Subir.
+17. Definir la regla por documento de `CtaCliente` para esa misma pantalla (no tiene columna de empresa).
+18. `sp_abonos_banco`: confirmar si el límite de las 15:00 causó los cierres con fecha del día anterior. Por ahora se deja como está.
 
 ---
 
@@ -1745,7 +1809,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261224`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261224b`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261224`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

@@ -48,6 +48,7 @@
 .ct-mensaje i { color: var(--tono); font-size: 1.2rem; }
 .ct-mensaje.ok { --tono: var(--ct-ok); }
 .ct-mensaje.error { --tono: var(--ct-error); }
+.ct-mensaje.aviso { --tono: var(--ct-aviso); }
 
 /* Archivo */
 .ct-inicio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -188,3 +189,12 @@
     .ct-view *, .ct-view *::after { transition: none !important; }
     .ct-view .fa-spin { animation-duration: 3s; }
 }
+
+/* Qué ya está en la base (paso 2) */
+.ct-existe { --tono: var(--ct-ok); display: flex; align-items: flex-start; gap: 10px; margin: 14px 0 0; padding: 11px 14px; border-radius: 10px; font-size: .9rem; color: var(--text-color);
+    border: 1px solid color-mix(in srgb, var(--tono) 45%, transparent); background: color-mix(in srgb, var(--tono) 8%, transparent); }
+.ct-existe.aviso { --tono: var(--ct-aviso); }
+.ct-existe.error { --tono: var(--ct-error); }
+.ct-existe > i { color: var(--tono); margin-top: 3px; }
+.ct-existe > div { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.ct-mezcla { margin: 0 0 16px; }

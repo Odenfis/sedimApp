@@ -22,7 +22,7 @@
     }
     const enviar = url => pedir(url, { method: 'POST', headers: { 'Content-Type': MIME }, body: CT.archivo }).then(r => r.json());
 
-    const ICONOS_MENSAJE = { ok: 'fa-circle-check', error: 'fa-circle-exclamation', '': 'fa-circle-info' };
+    const ICONOS_MENSAJE = { ok: 'fa-circle-check', error: 'fa-circle-exclamation', aviso: 'fa-triangle-exclamation', '': 'fa-circle-info' };
     function mensaje(texto, tipo = '') {
         const el = $('ct-mensaje');
         const icono = CT.ocupado && !tipo ? 'fa-spinner fa-spin' : ICONOS_MENSAJE[tipo];
@@ -96,6 +96,20 @@
     const opcion = (i, valor, titulo, detalle, marcada) => `<label class="ct-opcion"><input type="radio" name="ct-repetidas-${i}" value="${valor}" data-repetidas ${marcada ? 'checked' : ''}>
         <span><strong>${titulo}</strong><small>${detalle}</small></span></label>`;
 
+    /** Lo que ya está en la base según el análisis. Probar y Subir lo vuelven a comprobar. */
+    function existencia(h) {
+        const e = h.existencia;
+        if (!e) return h.estado === 'ok' ? '<p class="ct-nota"><i class="fas fa-circle-question" aria-hidden="true"></i> No se pudo consultar qué ya existe en la base; se comprobará al probar.</p>' : '';
+        const problema = e.distintos + e.eliminados;
+        const [tono, icono] = problema ? ['error', 'fa-circle-xmark'] : e.iguales ? ['aviso', 'fa-triangle-exclamation'] : ['ok', 'fa-circle-check'];
+        const titulo = !e.total ? 'Ninguna fila se puede comprobar' : e.iguales === e.total ? `${e.total === 1 ? 'El único registro ya está' : `${e.unidad === 'filas' ? 'Las' : 'Los'} ${num(e.total)} ${e.unidad} ya están`} en la base`
+            : e.nuevos === e.total ? `${num(e.nuevos)} ${e.unidad} por subir; ${e.unidad === 'filas' ? 'ninguna' : 'ninguno'} está en la base` : `De ${num(e.total)} ${e.unidad}:`;
+        const partes = e.iguales === e.total || e.nuevos === e.total ? [] : [[e.nuevos, 'por subir'], [e.iguales, 'ya en la base'], [e.distintos, 'con otro monto o cantidad de filas'], [e.eliminados, 'solo como eliminados']]
+            .filter(([n]) => n).map(([n, t]) => `<span><b>${num(n)}</b> ${t}</span>`);
+        if (e.sinDocumento) partes.push(`<span><b>${num(e.sinDocumento)}</b> filas sin documento, no se pueden comprobar</span>`);
+        return `<div class="ct-existe ${tono}"><i class="fas ${icono}" aria-hidden="true"></i><div><strong>${titulo}</strong>${partes.join('')}</div></div>`;
+    }
+
     function tarjeta(h, i) {
         const [texto, clase, icono] = ESTADOS[h.estado];
         const ok = h.estado === 'ok';
@@ -107,13 +121,14 @@
                 ${opcion(i, 'bloquear', 'Detener la carga', 'No se graba nada', true)}
                 ${opcion(i, 'omitir', 'Omitirlo', 'Se suben los demás')}
                 ${h.clave ? '' : opcion(i, 'insertar', 'Insertarlo de nuevo', 'Puede quedar duplicado')}</fieldset>
-            <p class="ct-nota"><i class="fas fa-key" aria-hidden="true"></i> ${h.clave ? `Se considera el mismo registro si coincide: ${esc(h.clave.join(' + '))}.` : 'La tabla no tiene clave única: se considera el mismo registro si coinciden todas las columnas del Excel.'}</p>
+            <p class="ct-nota"><i class="fas fa-key" aria-hidden="true"></i> ${h.regla ? `Se considera el mismo documento si coincide: ${esc(h.regla.join(' + '))}. También se comparan el monto y la cantidad de filas, no la fecha.` : h.clave ? `Se considera el mismo registro si coincide: ${esc(h.clave.join(' + '))}.` : 'La tabla no tiene clave única: se considera el mismo registro si coinciden todas las columnas del Excel.'}</p>
             ${h.identidad ? `<label class="ct-identidad"><input type="checkbox" class="ct-interruptor" data-identidad> Conservar los números de ${esc(h.identidad)} del Excel</label>` : ''}` : '';
         const nombre = `<span class="ct-hoja-icono" aria-hidden="true"><i class="fas ${icono}"></i></span>
             <span class="ct-hoja-nombre"><strong>${esc(h.hoja)}</strong><small>${h.tabla ? `${num(h.totalFilas)} filas, ${h.columnas.length} columnas` : 'Sin tabla en la base'}</small></span>`;
         return `<div class="ct-hoja ${clase}" data-hoja="${i}">
             <div class="ct-cab">${nombre}<span class="ct-estado">${texto}</span>
                 <label class="ct-usar" ${ok ? '' : 'hidden'}><input type="checkbox" class="ct-interruptor" data-usar aria-label="Subir la hoja ${esc(h.hoja)}" ${ok ? 'checked' : ''}> Subir</label></div>
+            ${existencia(h)}
             ${opciones}
             ${h.avisos.length ? `<div class="ct-aviso"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><ul>${h.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
             ${errores ? `<ul class="ct-errores" tabindex="0" aria-label="Errores de ${esc(h.hoja)}">${errores}</ul>${h.totalErrores > h.errores.length ? `<p class="ct-nota">Se muestran ${h.errores.length} de ${num(h.totalErrores)} errores.</p>` : ''}` : ''}
@@ -141,15 +156,17 @@
             }));
     }
 
-    const analizar = () => ocupar('Analizando el archivo…', async () => {
+    const analizar = () => ocupar('Analizando el archivo y buscando qué ya existe en la base…', async () => {
         limpiar(); irAPaso(1); pintarPasos();
         CT.analisis = await enviar(`${API}/analizar`);
-        $('ct-hojas').innerHTML = CT.analisis.hojas.map(tarjeta).join('');
+        const mezcla = CT.analisis.aviso ? `<div class="ct-aviso ct-mezcla"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><ul><li>${esc(CT.analisis.aviso)}</li></ul></div>` : '';
+        $('ct-hojas').innerHTML = mezcla + CT.analisis.hojas.map(tarjeta).join('');
         $('ct-revision').hidden = false;
         pintarSeleccion();
         const listas = CT.analisis.hojas.filter(h => h.estado === 'ok').length;
         irAPaso(2, !listas);
-        mensaje(`${listas} de ${CT.analisis.hojas.length} hojas listas para probar.`, listas ? 'ok' : 'error');
+        const repetidas = CT.analisis.hojas.filter(h => h.existencia && h.existencia.nuevos < h.existencia.total).map(h => h.tabla);
+        mensaje(`${listas} de ${CT.analisis.hojas.length} hojas listas para probar.${repetidas.length ? ` Con registros que ya están en la base: ${repetidas.join(', ')}.` : ''}`, !listas ? 'error' : repetidas.length ? 'aviso' : 'ok');
     });
 
     function mostrarResultado(r) {

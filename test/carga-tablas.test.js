@@ -80,3 +80,28 @@ test('la plantilla omite autonuméricas y se puede volver a leer', async () => {
 test('rechaza archivos que no son xlsx', async () => {
     await assert.rejects(ct.analizarArchivo(Buffer.from('hola'), catalogo), { status: 400 });
 });
+
+const pagos = {
+    id: 4, nombre: 'Pagos_Tickets', padres: [], unicas: [{ pk: true, columnas: ['Operacion'] }],
+    regla: { documento: 'NroTicket', columnas: ['NroTicket'], montos: ['Soles'] },
+    columnas: [col('Operacion', 'int', { nulo: false, identidad: true }), col('NroTicket', 'char', { largo: 20 }), col('Soles', 'money')]
+};
+const conPagos = new Map([['pagos_tickets', pagos]]);
+
+test('con regla por documento exige sus columnas y el documento', async () => {
+    const [a] = await ct.analizarArchivo(await libro({ Pagos_Tickets: [['Operacion', 'NroTicket'], [1, 'T1']] }), conPagos);
+    assert.match(a.errores[0].mensaje, /"Soles", necesaria para saber si el documento ya existe/);
+    const [b] = await ct.analizarArchivo(await libro({ Pagos_Tickets: [['NroTicket', 'Soles'], [null, 5]] }), conPagos);
+    assert.equal(`${b.errores[0].fila}:${b.errores[0].columna}`, '2:NroTicket');
+    const libre = new Map([['pagos_tickets', { ...pagos, regla: { ...pagos.regla, permiteVacio: true } }]]);
+    const [c] = await ct.analizarArchivo(await libro({ Pagos_Tickets: [['NroTicket', 'Soles'], [null, 5]] }), libre);
+    assert.equal(c.estado, 'ok');
+});
+
+test('avisa cuando unas hojas ya están en la base y otras no', () => {
+    const hojas = [{ hoja: 'Doccab', tabla: 'Doccab' }, { hoja: 'Caja', tabla: 'Caja' }];
+    const e = (total, nuevos) => ({ total, nuevos });
+    assert.match(ct.avisoMezcla(hojas, { doccab: e(3, 0), caja: e(2, 2) }), /^Doccab ya está en la base, pero Caja tiene registros nuevos/);
+    assert.equal(ct.avisoMezcla(hojas, { doccab: e(3, 0), caja: e(2, 0) }), null);
+    assert.equal(ct.avisoMezcla(hojas, { doccab: e(3, 3), caja: e(2, 2) }), null);
+});
