@@ -12,6 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
     <link rel="stylesheet" href="style.css?v=20261215">
+    <link rel="stylesheet" href="css/productos.css?v=20261226">
     <link rel="stylesheet" href="css/costeo-platos.css?v=20261223">
     <link rel="stylesheet" href="css/carga-tablas.css?v=20261225">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -427,43 +428,33 @@
                     <h1>Productos Almacén</h1>
                 </header>
 
-                <div class="filters-container">
-                    <!-- Selector Empresa para filtrar lista -->
-                    <select id="prod-filter-empresa" onchange="buscarProductos(true)">
-                        <option value="02">Cocineria</option>
-                        <option value="04">Mar Picante</option>
-                        <option value="06">Abruzzo</option>
-                    </select>
-                    <!-- Buscador -->
-                    <input type="text" id="prod-search" placeholder="Buscar por nombre o código..."
-                        onkeyup="buscarProductos(true)">
-
-                    <button class="btn-save" onclick="abrirModalProducto(null)">
-                        <i class="fas fa-plus"></i> Nuevo Producto
-                    </button>
+                <div class="prod-tools">
+                    <label>Empresa
+                        <select id="prod-filter-empresa" onchange="buscarProductos(true)">
+                            <option value="02">Cocineria</option>
+                            <option value="04">Mar Picante</option>
+                            <option value="06">Abruzzo</option>
+                        </select>
+                    </label>
+                    <label>Buscar producto
+                        <input type="search" id="prod-search" placeholder="Nombre o código" oninput="buscarProductos(true)">
+                    </label>
+                    <button class="prod-primary" onclick="abrirModalProducto()"><span aria-hidden="true">＋</span> Nuevo producto</button>
                 </div>
-
+                <p id="prod-status" role="status"></p>
                 <div class="table-container">
-                    <table id="productos-table">
-                        <thead>
-                            <tr>
-                                <th>Código</th>
-                                <th>Nombre</th>
-                                <th>Línea</th>
-                                <th>Stock</th>
-                                <th>Costo</th>
-                                <th>P. Venta</th>
-                                <th>Acciones</th>
-                            </tr>
-                        </thead>
+                    <table id="productos-table" aria-label="Productos activos">
+                        <thead><tr>
+                            <th>Código</th><th>Nombre</th><th>Línea</th><th>Stock</th>
+                            <th>Costo <small>sin IGV</small></th><th>Venta <small>sin IGV</small></th><th>Acciones</th>
+                        </tr></thead>
                         <tbody></tbody>
                     </table>
                 </div>
-                <!-- NUEVO: PAGINACIÓN PRODUCTOS -->
-                <div class="pagination-controls" style="margin-top: 15px;">
-                    <button onclick="cambiarPaginaProducto(-1)"><i class="fas fa-chevron-left"></i></button>
-                    <span id="prod-page-info" style="font-weight:bold; color:var(--text-color);">Pág 1</span>
-                    <button onclick="cambiarPaginaProducto(1)"><i class="fas fa-chevron-right"></i></button>
+                <div class="pagination-controls">
+                    <button id="prod-prev" onclick="cambiarPaginaProducto(-1)" aria-label="Página anterior">‹</button>
+                    <span id="prod-page-info" aria-live="polite">Página 1</span>
+                    <button id="prod-next" onclick="cambiarPaginaProducto(1)" aria-label="Página siguiente">›</button>
                 </div>
             </div>
 
@@ -1924,130 +1915,76 @@
     </div>
 
     <!-- MODAL REGISTRO PRODUCTOS -->
-    <div id="modal-producto" class="modal">
-        <div class="modal-content" style="width: 800px; max-width: 95%;">
-            <span class="close" onclick="closeModal('modal-producto')">&times;</span>
-            <h2>Registro de Productos</h2>
-
-            <form id="form-producto" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
-
-                <!-- Fila 1: Codigo y Barras -->
-                <div style="grid-column: 1 / -1; display: flex; gap: 10px; align-items: center;">
-                    <label>Código:</label>
-                    <!--<input type="text" id="p-codigo" readonly style="width: 100px; background: #eee;">-->
-                    <input type="text" id="p-codigo" readonly style="width: 100px;">
-                    <!-- Selector Empresa para Generar Código (Solo en nuevo) -->
-                    <select id="p-empresa-gen" style="width: 150px;" onchange="generarCodigoProducto()">
-                        <option value="" disabled selected>Elegir Empresa</option>
-                        <option value="02">Cocineria (02)</option>
-                        <option value="04">Mar Picante (04)</option>
-                        <option value="06">Abruzzo (06)</option>
-                    </select>
-
-                    <label style="margin-left:auto;">Cod. Barras:</label>
-                    <input type="text" id="p-codbar" style="width: 150px;">
-                </div>
-
-                <!-- Fila 2: Descripcion -->
-                <div style="grid-column: 1 / -1;">
-                    <label>Descripción:</label>
-                    <input type="text" id="p-nombre" required>
-                </div>
-
-                <!-- Columna Izquierda -->
-                <div style="display: flex; flex-direction: column; gap: 10px;">
-                    <div>
-                        <label>Línea:</label>
-                        <select id="p-linea" onchange="cargarClases(this.value)" required></select>
-                    </div>
-                    <div>
-                        <label>Clase:</label>
-                        <select id="p-clase" required></select>
-                    </div>
-                    <div>
-                        <label>Proveedor:</label>
-                        <select id="p-proveedor" required></select>
-                    </div>
-                    <div style="display: flex; gap: 10px;">
-                        <div><label>Peso:</label><input type="number" id="p-peso" step="0.001" value="0"></div>
-                        <div><label>Stock:</label><input type="number" id="p-stock" readonly value="0"></div>
-                    </div>
-
-                    <!-- Checkbox Afecto IGV -->
-                    <label class="checkbox-container">
-                        <input type="checkbox" id="p-afecto" checked onchange="calcularPrecios()">
-                        <span class="checkmark"></span> Afecto al IGV
-                    </label>
-
-                    <!-- nuevo agregado para el tema de comisiones-->
-                    <!-- NUEVO: CAMPO COMISIÓN CON CANDADO -->
-                    <div style="margin-top: 10px;">
-                        <label>Comisión:</label>
-                        <div style="display: flex; gap: 5px;">
-                            <input type="number" id="p-comision" value="0" step="0.01" readonly
-                                style="background: var(--input-readonly-bg);">
-                            <button type="button" class="btn-update" onclick="abrirModalPassword('COMISION')"
-                                title="Desbloquear">
-                                <i class="fas fa-lock"></i>
-                            </button>
-                        </div>
-                    </div>
-
-
-                </div>
-
-                <!-- Columna Derecha -->
-                <div style="display: flex; flex-direction: column; gap: 10px;">
-                    <div>
-                        <label>Tipo Producto:</label>
-                        <select id="p-tipo" required></select>
-                    </div>
-                    <div>
-                        <label>Unidad Medida:</label>
-                        <select id="p-unimed" required></select>
-                    </div>
-
-                    <!-- PRECIOS -->
-                    <div style="background: var(--bg-color); padding: 10px; border-radius: 8px;">
-                        <h4 style="margin: 0 0 10px 0;">Precios y Costos</h4>
-
-                        <div style="display: flex; gap: 10px; margin-bottom: 5px;">
-                            <div style="flex:1;">
-                                <label>P. Costo (Sin IGV)</label>
-                                <input type="number" id="p-costo" readonly>
-                            </div>
-                            <div style="flex:1;">
-                                <label>Costo Real (Inc IGV)</label>
-                                <input type="number" id="p-costoreal" step="0.01" required oninput="calcularPrecios()">
+    <div id="modal-producto" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-producto-title">
+        <div class="modal-content">
+            <div class="prod-head">
+                <h2 id="modal-producto-title">Nuevo producto</h2>
+                <button type="button" class="prod-neutral" aria-label="Cerrar" onclick="cerrarProducto()">×</button>
+            </div>
+            <form id="form-producto">
+                <div class="prod-fields">
+                    <fieldset class="prod-wide prod-id">
+                        <legend>Identificación</legend>
+                        <label>Empresa
+                            <select id="p-empresa-gen" onchange="generarCodigoProducto()" required>
+                                <option value="02">Cocineria (02)</option>
+                                <option value="04">Mar Picante (04)</option>
+                                <option value="06">Abruzzo (06)</option>
+                            </select>
+                        </label>
+                        <label>Código<input id="p-codigo" readonly></label>
+                        <label>Código de barras<input id="p-codbar" maxlength="15"></label>
+                        <label class="prod-wide">Descripción<input id="p-nombre" maxlength="70" required></label>
+                    </fieldset>
+                    <fieldset>
+                        <legend>Clasificación</legend>
+                        <label>Línea<select id="p-linea" onchange="cargarClases(this.value)" required></select></label>
+                        <label>Clase<select id="p-clase" required></select></label>
+                        <label>Tipo de producto<select id="p-tipo" required></select></label>
+                        <label>Unidad de medida<select id="p-unimed" required></select></label>
+                        <label class="prod-wide">Proveedor<select id="p-proveedor" required></select></label>
+                    </fieldset>
+                    <fieldset>
+                        <legend>Costos y precios</legend>
+                        <label class="prod-wide prod-check"><input type="checkbox" id="p-afecto" checked onchange="calcularPrecios(); calcularVenta()"> Afecto al IGV</label>
+                        <label>Costo real<input type="number" id="p-costoreal" step="0.01" required oninput="calcularPrecios()"></label>
+                        <label>Costo sin IGV<input type="number" id="p-costo" readonly></label>
+                        <label>Precio final<input type="number" id="p-preciofinal" step="0.01" required oninput="calcularVenta()"></label>
+                        <label>Venta sin IGV<input type="number" id="p-pventa" readonly></label>
+                    </fieldset>
+                    <fieldset class="prod-wide prod-stock">
+                        <legend>Inventario y configuración</legend>
+                        <label>Stock<input type="number" id="p-stock" readonly value="0"></label>
+                        <label>Peso<input type="number" id="p-peso" step="0.001" value="0"></label>
+                        <label>Temp. mínima<input type="number" id="p-tempmin" value="0"></label>
+                        <label>Temp. máxima<input type="number" id="p-tempmax" value="0"></label>
+                        <div><label for="p-comision">Comisión</label>
+                            <div class="prod-lock"><input type="number" id="p-comision" value="0" step="0.01" readonly>
+                                <button type="button" class="btn-update" onclick="abrirModalPassword('COMISION')" aria-label="Desbloquear comisión" title="Desbloquear comisión">
+                                    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>
+                                </button>
                             </div>
                         </div>
-
-                        <div style="display: flex; gap: 10px;">
-                            <div style="flex:1;">
-                                <label>Precio Final (Inc. IGV)</label>
-                                <input type="number" id="p-preciofinal" step="0.01" required oninput="calcularVenta()">
-                            </div>
-                            <div style="flex:1;">
-                                <label>Valor Venta (Calc)</label>
-                                <input type="number" id="p-pventa" readonly>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div style="display: flex; gap: 10px;">
-                        <div><label>Temp Max:</label><input type="number" id="p-tempmax" value="0"></div>
-                        <div><label>Temp Min:</label><input type="number" id="p-tempmin" value="0"></div>
-                    </div>
+                    </fieldset>
                 </div>
-
-                <!-- Botones Footer -->
-                <div class="modal-actions" style="grid-column: 1 / -1; margin-top: 20px;">
-                    <button type="submit" class="btn-save">Registrar</button>
-                    <button type="button" class="btn-delete" onclick="closeModal('modal-producto')">Cancelar</button>
+                <p id="prod-error" role="alert"></p>
+                <div class="prod-actions">
+                    <button type="button" class="prod-neutral" onclick="cerrarProducto()">Cancelar</button>
+                    <button type="submit" class="prod-primary" id="prod-save">Registrar producto</button>
                 </div>
             </form>
         </div>
     </div>
+    <dialog id="prod-delete" aria-labelledby="prod-delete-title" aria-describedby="prod-target prod-warning prod-description">
+        <h2 id="prod-delete-title">¿Eliminar este producto?</h2>
+        <strong id="prod-target"></strong>
+        <p id="prod-warning"></p>
+        <p id="prod-description">Se ocultará del catálogo activo. Se conservarán el historial y el saldo.</p>
+        <div class="prod-actions">
+            <button class="prod-neutral" autofocus onclick="this.closest('dialog').close()">Cancelar</button>
+            <button id="prod-confirm">Eliminar producto</button>
+        </div>
+    </dialog>
 
     <!-- MODAL PASSWORD -->
     <div id="modal-password" class="modal" style="z-index: 200;"> <!-- Z-index mayor para estar encima -->
@@ -2066,7 +2003,8 @@
     </div>
 
     <script src="js/ive-agrupacion.js?v=20261211"></script>
-    <script src="script.js?v=20261224"></script>
+    <script src="js/productos.js?v=20261226"></script>
+    <script src="script.js?v=20261226"></script>
     <script src="js/costeo-platos.js?v=20261223"></script>
     <script src="js/carga-tablas.js?v=20261225"></script>
 </body>

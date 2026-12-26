@@ -1507,7 +1507,7 @@ app.get('/api/productos/buscar', isAuthenticated, checkOperaciones, async (req, 
             request.input('qLike', sql.VarChar, `%${q}%`);
         }
 
-        query += " ORDER BY P.Nombre ASC OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY";
+        query += " ORDER BY P.Nombre ASC, P.CodPro ASC OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY";
         request.input('offset', sql.Int, offset);
         request.input('pageSize', sql.Int, pageSize);
 
@@ -1525,7 +1525,7 @@ app.get('/api/productos/:id', isAuthenticated, checkOperaciones, async (req, res
         const codigoEmpresa = await empresaDeProducto(req.params.id);
         if (!exigirEmpresa(req, res, codigoEmpresa, 'codigo_producto')) return;
         const pool = await getConnection();
-        const result = await pool.request().input('id', sql.Char(10), req.params.id).query("SELECT * FROM Productos WHERE CodPro = @id");
+        const result = await pool.request().input('id', sql.Char(10), req.params.id).query("SELECT * FROM Productos WHERE CodPro = @id AND Eliminado = 0");
         if (result.recordset.length > 0) res.json(result.recordset[0]);
         else res.status(404).send('No encontrado');
     } catch (e) { res.status(500).send('Error producto'); }
@@ -1598,7 +1598,7 @@ app.post('/api/productos', isAuthenticated, checkOperaciones, async (req, res) =
             .input('comR', sql.Decimal(9, 2), comR)
 
             .input('reg', sql.Char(50), p.RegSanit || '')
-            .input('tem', sql.Int, p.TempMax || 0)
+            .input('tem', sql.Int, p.TemMax ?? p.TempMax ?? 0)
             .input('tmi', sql.Int, p.TemMin || 0)
             .input('cre', sql.Money, p.CosReal || 0);
 
@@ -1608,13 +1608,14 @@ app.post('/api/productos', isAuthenticated, checkOperaciones, async (req, res) =
                 VALUES (@cod, @nom, @bar, @lin, @cla, @pro, @pes, @min, @stk, @afe, @tip, @cos, @pvm, @pvi, @uni, @com, @comH, @comV, @comR, @reg, @tem, @tmi, @cre, 0)
             `);
         } else {
-            await request.query(`
-                UPDATE Productos SET 
-                Nombre=@nom, CodBar=@bar, Clinea=@lin, Clase=@cla, CodProv=@pro, Peso=@pes, Minimo=@min, Stock=@stk, Afecto=@afe, Tipo=@tip, 
+            const result = await request.query(`
+                UPDATE Productos SET
+                Nombre=@nom, CodBar=@bar, Clinea=@lin, Clase=@cla, CodProv=@pro, Peso=@pes, Afecto=@afe, Tipo=@tip,
                 Costo=@cos, PventaMa=@pvm, PventaMi=@pvi, Unimed=@uni, Comision=@com, ComisionH=@comH, ComisionV=@comV, ComisionR=@comR, 
-                RegSanit=@reg, TemMax=@tem, TemMin=@tmi, CosReal=@cre 
-                WHERE CodPro=@cod
+                TemMax=@tem, TemMin=@tmi, CosReal=@cre
+                WHERE CodPro=@cod AND Eliminado = 0
             `);
+            if (!result.rowsAffected[0]) return res.status(404).json({ message: 'El producto ya no está activo.' });
         }
         res.json({ message: 'Guardado' });
     } catch (e) { console.error(e); res.status(500).send('Error guardando'); }
@@ -1627,19 +1628,20 @@ app.delete('/api/productos/:id', isAuthenticated, checkOperaciones, async (req, 
         if (!exigirEmpresa(req, res, codigoEmpresa, 'codigo_producto')) return;
         const pool = await getConnection();
 
-        // Ejecutamos el UPDATE
+        // Si hubo movimientos desde la confirmación, volver a mostrar el saldo.
+        const stock = req.query.stock;
+        if (typeof stock !== 'string' || !stock.trim() || !Number.isFinite(Number(stock))) {
+            return res.status(400).json({ message: 'Confirme el stock actual del producto.' });
+        }
         const result = await pool.request()
             .input('id', sql.Char(10), req.params.id)
-            .query("UPDATE Productos SET Eliminado = 1 WHERE CodPro = @id");
-
-        // Verificamos si se actualizó alguna fila
-        if (result.rowsAffected[0] > 0) {
-            res.json({ message: 'Eliminado correctamente' });
-        } else {
-            // Si no encontró el producto o ya estaba eliminado
-            res.status(404).json({ message: 'Producto no encontrado o no se pudo eliminar' });
+            .input('stock', sql.Decimal(9, 2), Number(stock))
+            .query(`UPDATE Productos SET Eliminado = 1
+                    WHERE CodPro = @id AND Eliminado = 0 AND COALESCE(Stock, 0) = @stock`);
+        if (!result.rowsAffected[0]) {
+            return res.status(409).json({ message: 'El stock cambió o el producto ya no está activo. Revise el listado actualizado.' });
         }
-
+        res.json({ message: 'Eliminado correctamente' });
     } catch (e) {
         console.error("Error eliminando producto:", e); // Para depuración
         res.status(500).send('Error eliminando producto');

@@ -58,7 +58,7 @@ en la carpeta `public/`.
 ```
 
 - **Frontend estático** en `public/`: `login.html`, `dashboard.html` (SPA en un único HTML),
-  `script.js` (lógica y llamadas `fetch`), `style.css`, assets de marca.
+  `script.js` (lógica y llamadas `fetch`), `style.css`, assets de marca. Productos Almacén usa `js/productos.js` y `css/productos.css`.
 - **API REST** en `server.js`: rutas bajo `/api/*`, protección mediante `isAuthenticated`
   (verifica `req.session.user`) y permisos de módulo.
 - **Conexión a BD** centralizada en `db.js` (`getConnection`, `sql`) con configuración
@@ -135,7 +135,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 | **Cambio de Precios (IGV)** | `GET/PUT /api/precios/:empresa\|:codpro` | ✅ Implementado (factor IGVV dinámico + alcance por empresa) |
 | **Revisión Datos en la Nube** | `POST /api/revision-nube` | ✅ Implementado |
 | **Validación de Seguridad** | `POST /api/validate-password` | ✅ Implementado |
-| **Productos Almacén (Operaciones)** | `get /api/productos/*` (listas, clases, buscar, nuevo-codigo, CRUD) | ✅ Implementado |
+| **Productos Almacén (Operaciones)** | `/api/productos/*` (listas, clases, búsqueda, código, alta, edición y baja lógica con confirmación de stock) | ✅ Implementado |
 | **Reportes — Salida Insumos** | `POST /api/reports/salida-insumos` (+`/export`) | ✅ Implementado con alcance por empresa |
 | **Reportes — Cargos de Caja** | `POST /api/reports/cargos-caja` (+`/export`) | ✅ Implementado con alcance por empresa |
 | **Cargo Caja Resultado (Dashboard + Matriz)** | `POST /api/cargos/dashboard`, `/api/cargos/detalle`, `/api/cargos/export` | ✅ Implementado con alcance por empresa |
@@ -1752,6 +1752,21 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   Falta probar la pantalla con una sesión real.
 - Otra etapa: `CtaCliente` tiene el mismo problema; su regla se definirá aparte porque no tiene columna de empresa.
 
+**26/12/2026** — Productos Almacén, baja lógica y selección de empresa
+- La baja existente marca `Productos.Eliminado = 1`. La ficha, la actualización y la baja solo aceptan registros activos.
+  La confirmación identifica producto y empresa. Si el saldo es positivo o negativo, lo muestra y permite continuar.
+  `DELETE /api/productos/:id?stock=14.25` requiere el saldo mostrado, incluido cero. Si cambia o ya se dio de baja,
+  responde 409 y el panel actualiza el listado. La operación conserva el stock y la fila.
+- Al editar se muestra y bloquea la empresa del prefijo de `CodPro`. Al crear se usa el filtro y se respetan los permisos,
+  incluso con una sola empresa. Se guarda `TemMax` y se preservan stock, mínimo y registro sanitario al editar.
+- Barra de búsqueda y empresa, estados de stock, acciones accesibles, tarjetas móviles y formulario por secciones.
+  El cambio de afectación al IGV recalcula ambos importes con las tasas configuradas.
+- Archivos modificados en `public/` (dashboard, script general y nuevos JS/CSS de productos), `server.js` y `test/productos.test.js`.
+- Verificación local con `npm test` (120/120, SQL simulado para productos) y Chrome con respuestas simuladas en escritorio claro y móvil oscuro.
+  Se probaron altas, edición entre empresas, cancelación y bajas con 14.25, -59 y 0.
+- Pendiente de despliegue y verificación con sesión real y datos de prueba en Azure SQL. Actualizar servidor y panel juntos,
+  reiniciar el proceso y recargar las pestañas abiertas. No requiere migración de esquema.
+
 ---
 
 ## 7. Próximos pasos
@@ -1807,9 +1822,9 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   a Azure SQL; el backend lee de BD vía `/api/structure`.
 - Las sesiones web se guardan en Azure SQL (`Sesiones_Web`) desde el 15/12/2026: reiniciar el servidor ya no
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
-- Existe una suite `node:test` para Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
+- Existe una suite `node:test` para Productos Almacén, Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261224`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js`, `js/productos.js` y `css/productos.css` en `20261226`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.
