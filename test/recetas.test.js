@@ -8,7 +8,7 @@ const { insumoQueFormaCiclo } = require('../lib/recetas');
 
 // Ejecutar los manejadores del módulo sin iniciar el servidor ni conectar a Azure.
 const source = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
-const inicio = source.indexOf('const RECETAS_PREFIJO_COMPARTIDO');
+const inicio = source.indexOf('const RECETAS_PREFIJO_COCINERIA');
 const rutas = source.slice(inicio, source.indexOf('//  MÓDULO: AUDITORÍA', inicio));
 
 async function ejecutar(ruta, { empresas = ['02'], query = {}, params = {}, body = {}, producto, subrecetas = [], fallaInsert = false } = {}) {
@@ -55,31 +55,37 @@ const ABRIR = 'get /api/recetas/:codProd';
 const GUARDAR = 'post /api/recetas';
 const lomo = { CodPro: '070179', Nombre: 'LOMO X PORCION', Tipo: 2 };
 
-test('el buscador trae platos de la empresa e Insumo - Producto propios y compartidos', async () => {
+test('el buscador trae platos e Insumo - Producto propios; los 07 solo con Cocineria', async () => {
     for (const empresa of ['02', '04', '06']) {
         const { code, consultas } = await ejecutar(BUSCAR, { empresas: [empresa], query: { empresa, q: 'lomo' } });
         assert.equal(code, 200);
         assert.match(consultas[0].texto, /P\.Tipo IN \(2, 3\)/);
-        assert.match(consultas[0].texto, /P\.CodPro LIKE @empresa \+ '%' OR \(P\.Tipo = 2 AND P\.CodPro LIKE @compartido/);
-        assert.deepEqual({ ...consultas[0].params }, { empresa, compartido: '07', q: '%lomo%' });
+        assert.match(consultas[0].texto, empresa === '02'
+            ? /AND \(P\.CodPro LIKE @empresa \+ '%' OR \(P\.Tipo = 2 AND P\.CodPro LIKE '07%'\)\)/
+            : /AND \(P\.CodPro LIKE @empresa \+ '%'\)/);
+        assert.equal(consultas[0].texto.includes('07'), empresa === '02');
+        assert.deepEqual({ ...consultas[0].params }, { empresa, q: '%lomo%' });
     }
     assert.equal((await ejecutar(BUSCAR, { query: { empresa: '02', tipo: '2' } })).consultas[0].params.tipo, 2);
     assert.equal('tipo' in (await ejecutar(BUSCAR, { query: { empresa: '02', tipo: '1' } })).consultas[0].params, false);
     assert.equal((await ejecutar(BUSCAR, { query: { empresa: '04' } })).code, 403);
 });
 
-test('Mar Picante y Abruzzo reciben los tipo 2 compartidos; una receta 07 solo ofrece insumos 07', async () => {
-    const mp = await ejecutar(INSUMOS, { empresas: ['04'], query: { empresa: '04', producto: '040001' } });
-    assert.match(mp.consultas[0].texto, /LIKE @empresa \+ '%' OR \(P\.Tipo = 2 AND P\.CodPro LIKE '07%'\)/);
-    const compartida = await ejecutar(INSUMOS, { empresas: ['04'], query: { empresa: '04', producto: '070179' } });
-    assert.match(compartida.consultas[0].texto, /AND P\.CodPro LIKE '07%'/);
-    assert.equal('empresa' in compartida.consultas[0].params, false);
+test('Mar Picante y Abruzzo solo reciben insumos propios; Cocineria, 02 y 07', async () => {
+    for (const empresa of ['04', '06']) {
+        const { consultas } = await ejecutar(INSUMOS, { empresas: [empresa], query: { empresa } });
+        assert.match(consultas[0].texto, /AND P\.CodPro LIKE @empresa \+ '%'/);
+        assert.equal(consultas[0].texto.includes('07'), false);
+        assert.equal(consultas[0].params.empresa, empresa);
+    }
+    const cocineria = await ejecutar(INSUMOS, { query: { empresa: '02' } });
+    assert.match(cocineria.consultas[0].texto, /LIKE '02%' OR P\.CodPro LIKE '07%'/);
 });
 
-test('abre recetas 07 desde cualquiera de las tres empresas y rechaza lo que no corresponde', async () => {
+test('abre recetas 07 solo con acceso a Cocineria y rechaza lo que no corresponde', async () => {
     const abrir = (codProd, o) => ejecutar(ABRIR, { params: { codProd }, ...o });
-    for (const e of ['02', '04', '06']) assert.equal((await abrir('070179', { empresas: [e], producto: lomo })).code, 200);
-    assert.equal((await abrir('070179', { empresas: [], producto: lomo })).code, 403);
+    assert.equal((await abrir('070179', { producto: lomo })).code, 200);
+    assert.equal((await abrir('070179', { empresas: ['04', '06'], producto: lomo })).code, 403);
     assert.equal((await abrir('040001', { empresas: ['02'] })).code, 403);
     assert.equal((await abrir('020001', {})).code, 404);
     assert.equal((await abrir('020001', { producto: { Tipo: 1 } })).code, 400);
@@ -87,20 +93,22 @@ test('abre recetas 07 desde cualquiera de las tres empresas y rechaza lo que no 
 });
 
 test('guarda en una transacción y revierte si falla', async () => {
-    const body = { codProd: '070179', items: [{ codInsumo: '070001', cantidad: 0.2, unimed: 33 }] };
-    const ok = await ejecutar(GUARDAR, { empresas: ['06'], producto: lomo, body });
+    const body = { codProd: '070179', items: [{ codInsumo: '070001', cantidad: 0.2, unimed: 33 }, { codInsumo: '020003', cantidad: 1, unimed: 1 }] };
+    const ok = await ejecutar(GUARDAR, { producto: lomo, body });
     assert.equal(ok.code, 200);
     assert.deepEqual(ok.eventos, ['begin', 'commit']);
     assert.ok(ok.consultas.some(c => /^INSERT INTO Recetas/.test(c.texto) && c.params.ins === '070001'));
+    assert.ok(ok.consultas.some(c => /^INSERT INTO Recetas/.test(c.texto) && c.params.ins === '020003'));
     const falla = await ejecutar(GUARDAR, { producto: lomo, body, fallaInsert: true });
     assert.equal(falla.code, 500);
     assert.deepEqual(falla.eventos, ['begin', 'rollback']);
 });
 
-test('rechaza sin tocar la receta: sin lista, insumo ajeno en una 07, o ciclo', async () => {
+test('rechaza sin tocar la receta: sin lista, insumo ajeno o sin código, o ciclo', async () => {
     const casos = [
         { items: undefined },
         { items: [{ codInsumo: '040010', cantidad: 1, unimed: 1 }] },
+        { items: [{ cantidad: 1, unimed: 1 }] },
         { items: [{ codInsumo: '070179', cantidad: 1, unimed: 1 }] },
         { items: [{ codInsumo: '070200', cantidad: 1, unimed: 1 }], subrecetas: [{ codProd: '070200    ', CodInsumo: '070179    ' }] }
     ];
@@ -110,6 +118,22 @@ test('rechaza sin tocar la receta: sin lista, insumo ajeno en una 07, o ciclo', 
         assert.deepEqual(r.eventos, []);
         assert.ok(r.cuerpo.message);
         assert.equal(r.consultas.some(c => /DELETE|INSERT/.test(c.texto)), false);
+    }
+});
+
+test('guardar exige Cocineria para una 07 y que los insumos sean de la empresa del plato', async () => {
+    const guardar = (empresa, codProd, codInsumo, Tipo = 3) => ejecutar(GUARDAR, {
+        empresas: [empresa], producto: { Nombre: 'X', Tipo }, body: { codProd, items: [{ codInsumo, cantidad: 1, unimed: 1 }] }
+    });
+    const casos = [
+        ['04', '070179', '070001', 403, 2], ['06', '070179', '070001', 403, 2],
+        ['04', '040001', '070001', 400], ['06', '060001', '070001', 400], ['02', '020001', '040010', 400],
+        ['04', '040001', '040010     ', 200], ['06', '060001', '060010', 200], ['02', '020001', '070001', 200], ['02', '020001', '020003', 200]
+    ];
+    for (const [empresa, prod, ins, code, tipo] of casos) {
+        const r = await guardar(empresa, prod, ins, tipo);
+        assert.equal(r.code, code, `${prod} con ${ins}`);
+        assert.deepEqual(r.eventos, code === 200 ? ['begin', 'commit'] : []);
     }
 });
 

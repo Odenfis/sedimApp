@@ -1387,11 +1387,6 @@ async function mensajeErrorReceta(res, porDefecto) {
     return data?.message || porDefecto;
 }
 
-// Los productos 07 son de las tres empresas: su receta es una sola
-function esRecetaCompartida(codProd) {
-    return String(codProd || '').startsWith('07');
-}
-
 // Aviso de un Insumo - Producto: la receta se ingresa por 1 unidad del producto
 function mostrarAvisoReceta(p) {
     const box = document.getElementById('rec-prod-selected-name');
@@ -1405,9 +1400,6 @@ function mostrarAvisoReceta(p) {
         : `${p.Nombre.trim()} no tiene unidad de medida asignada. Corríjala en Productos antes de crear su receta.`];
     if (unimed === 3 || unimed === 9) {
         lineas.push('Las cantidades se guardan con 2 decimales: con una unidad tan pequeña la receta pierde precisión. Conviene revisar la unidad del producto.');
-    }
-    if (esRecetaCompartida(p.CodPro)) {
-        lineas.push('Receta compartida: los cambios afectan a Cocineria, Mar Picante y Abruzzo.');
     }
     box.innerHTML = lineas.map(l => `<div>${escapeHtmlCfg(l)}</div>`).join('');
     box.style.display = 'block';
@@ -1428,7 +1420,6 @@ async function buscarInsumoReceta(texto) {
     const box = document.getElementById('rec-ins-suggestions');
     // Obtenemos la empresa seleccionada arriba
     const empresa = document.getElementById('rec-filter-empresa').value;
-    const producto = document.getElementById('rec-prod-id').value.trim();
 
     if (texto.length < 2) { box.style.display = 'none'; return; }
 
@@ -1436,7 +1427,7 @@ async function buscarInsumoReceta(texto) {
     debounceReceta = setTimeout(async () => {
         try {
             // Enviamos el parámetro empresa
-            const res = await fetch(`/api/recetas/insumos/buscar?q=${encodeURIComponent(texto)}&empresa=${empresa}&producto=${encodeURIComponent(producto)}`);
+            const res = await fetch(`/api/recetas/insumos/buscar?q=${encodeURIComponent(texto)}&empresa=${empresa}`);
             const data = await res.json();
 
             box.innerHTML = '';
@@ -1565,9 +1556,7 @@ async function guardarRecetaDB() {
     if (recetaCargada !== codProd) { alert("Abra primero la receta con el botón Seleccionar"); return; }
     // Nota: Permitimos guardar receta vacía (sería como borrar la receta)
 
-    const avisoCompartida = esRecetaCompartida(codProd)
-        ? "\n\nReceta compartida: el cambio afecta a Cocineria, Mar Picante y Abruzzo." : "";
-    if (!confirm("¿Guardar cambios en la receta? Se sobrescribirá la receta anterior." + avisoCompartida)) return;
+    if (!confirm("¿Guardar cambios en la receta? Se sobrescribirá la receta anterior.")) return;
 
     try {
         const res = await fetch('/api/recetas', {

@@ -1780,7 +1780,21 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - `Recetas.Cantidad` guarda 2 decimales: se rechaza menos de 0.01 y se avisa en productos por Gramos u Onzas (6 y 9 en `07`) o sin unidad (2 en `07`).
 - Archivos: `server.js`, `lib/recetas.js`, `public/dashboard.html`, `public/script.js` (`?v=20261226b`), `public/style.css` (`?v=20261226`), `test/recetas.test.js`.
 - Verificado: suite 126/126; Chrome con lecturas reales de Azure SQL y guardado simulado (claro, oscuro y ancho móvil). No se grabó nada en la base.
-- Estado: ✅ implementado y probado en local; falta commit, despliegue (reiniciar el servidor; sin pasos en la base) y guardar una receta con sesión real.
+- Estado: ✅ implementado y probado en local; en `main` (`1f72be7`). El criterio de los `07` compartidos quedó sin efecto el 27/12/2026 (ver abajo).
+
+**27/12/2026** — Gestión de Recetas: los productos `07` son solo de Cocineria
+- Corrige lo del 26/12: el usuario aclaró que los `07` no son de las tres empresas. Solo cambia código; no se tocan datos.
+- Comprobado en Azure SQL (solo lectura): 923 productos de Cocineria usan insumos `07`, ninguna receta de Mar Picante ni Abruzzo los usa y ningún
+  `07` tiene receta propia todavía.
+- Abrir o guardar la receta de un `07` exige acceso a Cocineria (si no, 403). Los `07` solo salen en los buscadores con Cocineria; Mar Picante
+  y Abruzzo ven solo lo propio.
+- La receta de un `07` admite insumos `07` y `02` (confirmado por el usuario). Se quitaron los avisos de "Receta compartida".
+- Nuevo: al guardar, el servidor rechaza insumos de otra empresa. Antes solo lo evitaba el buscador.
+- Archivos: `server.js`, `public/script.js` (`?v=20261227`), `public/dashboard.html`, `test/recetas.test.js`.
+- Verificado: suite 127/127; pantalla en Chrome sin ventana, con lecturas reales de Azure SQL y guardado simulado. No se grabó nada en la base.
+- Fuera de este cambio: Productos Almacén no muestra los `07` ni en Cocineria (filtra por `02`), así que su unidad no se puede corregir desde el
+  panel. Los 156 `07` activos de tipo 3 siguen sin receta: los revisados son artículos, no platos.
+- Estado: ✅ implementado y probado en local; falta commit, despliegue (reiniciar el servidor) y guardar una receta con sesión real.
 
 ---
 
@@ -1828,7 +1842,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 17. Definir la regla por documento de `CtaCliente` para esa misma pantalla (no tiene columna de empresa).
 18. `sp_abonos_banco`: confirmar si el límite de las 15:00 causó los cierres con fecha del día anterior. Por ahora se deja como está.
 
-19. Gestión de Recetas, tipo 2 (26/12/2026): commit, desplegar reiniciando el servidor y probar el guardado con una sesión real. Revisar con el
+19. Gestión de Recetas, tipo 2 y `07` solo de Cocineria (26 y 27/12/2026): commit, desplegar reiniciando el servidor y probar el guardado con una sesión real. Revisar con el
     cliente la unidad de los `07` en Gramos, Onzas o sin unidad.
 ---
 
@@ -1841,7 +1855,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Productos Almacén, Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261226b`, `js/productos.js` y `css/productos.css` en `20261226`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261226`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261227`, `js/productos.js` y `css/productos.css` en `20261226`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261226`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

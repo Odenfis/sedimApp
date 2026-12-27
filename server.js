@@ -2041,20 +2041,16 @@ const checkRecetas = (req, res, next) => {
     }
 };
 
-// Los productos 07 son compartidos por Cocineria (02), Mar Picante (04) y Abruzzo (06): no tienen empresa propia.
-const RECETAS_PREFIJO_COMPARTIDO = '07';
-const RECETAS_EMPRESAS = ['02', '04', '06'];
+// Los productos 07 son de Cocineria (02), aunque ese prefijo no figura en Empresas_Acceso.
+const RECETAS_PREFIJO_COCINERIA = '07';
+const empresaDeReceta = prefijo => prefijo === RECETAS_PREFIJO_COCINERIA ? '02' : prefijo;
 
 // Devuelve el producto si el usuario puede ver/editar su receta; si no, responde el error y devuelve null.
 async function productoDeReceta(req, res, codProd) {
     const cod = String(codProd || '').trim();
     const prefijo = cod.slice(0, 2);
-    if (prefijo === RECETAS_PREFIJO_COMPARTIDO) {
-        if (!RECETAS_EMPRESAS.some(e => empresaAutorizada(req, e, 'codigo_producto'))) {
-            res.status(403).json({ message: 'No tiene acceso a la empresa solicitada' });
-            return null;
-        }
-    } else if (!exigirEmpresa(req, res, prefijo, 'codigo_producto')) return null;
+    const empresa = empresaDeReceta(prefijo);
+    if (!exigirEmpresa(req, res, empresa, 'codigo_producto')) return null;
 
     const pool = await getConnection();
     const result = await pool.request().input('cod', sql.Char(10), cod)
@@ -2065,23 +2061,22 @@ async function productoDeReceta(req, res, codProd) {
         return null;
     }
     const tipo = Number(producto.Tipo);
-    if (tipo !== 2 && (tipo !== 3 || prefijo === RECETAS_PREFIJO_COMPARTIDO)) {
+    if (tipo !== 2 && (tipo !== 3 || prefijo === RECETAS_PREFIJO_COCINERIA)) {
         res.status(400).json({ message: 'Solo los platos y los Insumo - Producto tienen receta' });
         return null;
     }
-    return { cod, nombre: String(producto.Nombre || '').trim(), tipo, compartido: prefijo === RECETAS_PREFIJO_COMPARTIDO };
+    return { cod, nombre: String(producto.Nombre || '').trim(), tipo, empresa };
 }
 
-// 1. Buscar Productos para Recetas: platos (3) de la empresa e Insumo - Producto (2) de la empresa o compartidos (07)
+// 1. Buscar Productos para Recetas: platos (3) e Insumo - Producto (2) de la empresa; en Cocineria, también los tipo 2 del prefijo 07
 app.get('/api/recetas/productos/buscar', isAuthenticated, checkRecetas, async (req, res) => {
     const { q, empresa, tipo } = req.query; // tipo opcional: 2 o 3
     if (!exigirEmpresa(req, res, empresa, 'codigo_producto')) return;
     try {
         const pool = await getConnection();
 
-        const request = pool.request()
-            .input('empresa', sql.VarChar, empresa)
-            .input('compartido', sql.VarChar, RECETAS_PREFIJO_COMPARTIDO);
+        const request = pool.request().input('empresa', sql.VarChar, empresa);
+        const de07 = empresa === '02' ? " OR (P.Tipo = 2 AND P.CodPro LIKE '07%')" : '';
 
         let query = `
             SELECT TOP 20 P.CodPro, P.Nombre, P.Unimed, T.c_describe as UnidadNombre,
@@ -2090,7 +2085,7 @@ app.get('/api/recetas/productos/buscar', isAuthenticated, checkRecetas, async (r
             LEFT JOIN Tablas T ON T.n_codtabla = 536 AND T.n_numero = P.Unimed
             LEFT JOIN Tablas TT ON TT.n_codtabla = 10 AND TT.n_numero = P.Tipo
             WHERE P.Eliminado = 0 AND P.Tipo IN (2, 3)
-              AND (P.CodPro LIKE @empresa + '%' OR (P.Tipo = 2 AND P.CodPro LIKE @compartido + '%'))
+              AND (P.CodPro LIKE @empresa + '%'${de07})
         `;
 
         if (tipo === '2' || tipo === '3') {
@@ -2115,7 +2110,7 @@ app.get('/api/recetas/productos/buscar', isAuthenticated, checkRecetas, async (r
 // 2. Buscar Insumos (Tipo 1 = Insumo, Tipo 2 = Insumo - Producto; ver Tablas n_codtabla = 10)
 // Nota: Traemos la Unidad de Medida y el nombre del Tipo directamente aquí - CON FILTRO DE EMPRESA ESPECIAL
 app.get('/api/recetas/insumos/buscar', isAuthenticated, checkRecetas, async (req, res) => {
-    const { q, empresa, producto } = req.query; // producto: código cuya receta se está editando
+    const { q, empresa } = req.query;
     if (!exigirEmpresa(req, res, empresa, 'codigo_producto')) return;
     try {
         const pool = await getConnection();
@@ -2131,15 +2126,12 @@ app.get('/api/recetas/insumos/buscar', isAuthenticated, checkRecetas, async (req
         `;
 
         // LÓGICA DE FILTRADO POR EMPRESA
-        if (String(producto || '').startsWith(RECETAS_PREFIJO_COMPARTIDO)) {
-            // Receta compartida por las tres empresas: solo insumos 07
-            query += " AND P.CodPro LIKE '07%'";
-        } else if (empresa === '02') {
+        if (empresa === '02') {
             // Caso Cocineria: Insumos 02 o 07
             query += " AND (P.CodPro LIKE '02%' OR P.CodPro LIKE '07%')";
         } else if (empresa) {
-            // Casos Mar Picante (04) y Abruzzo (06): los propios y los Insumo - Producto compartidos (07)
-            query += " AND (P.CodPro LIKE @empresa + '%' OR (P.Tipo = 2 AND P.CodPro LIKE '07%'))";
+            // Casos Mar Picante (04) y Abruzzo (06): solo los propios
+            query += " AND P.CodPro LIKE @empresa + '%'";
             request.input('empresa', sql.VarChar, empresa);
         }
 
@@ -2195,8 +2187,9 @@ app.post('/api/recetas', isAuthenticated, checkRecetas, async (req, res) => {
         if (!producto) return;
 
         const codigos = items.map(i => String(i?.codInsumo || '').trim());
-        if (producto.compartido && codigos.some(c => !c.startsWith(RECETAS_PREFIJO_COMPARTIDO))) {
-            return res.status(400).json({ message: 'La receta de un producto compartido (07) solo admite insumos 07' });
+        const ajeno = codigos.find(c => empresaDeReceta(c.slice(0, 2)) !== producto.empresa);
+        if (ajeno !== undefined) {
+            return res.status(400).json({ message: `El insumo ${ajeno || 'sin código'} no pertenece a la empresa de ${producto.cod} ${producto.nombre}` });
         }
 
         const pool = await getConnection();
