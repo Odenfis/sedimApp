@@ -20,6 +20,7 @@ const { crearLimitador } = require('./lib/rate-limiter');
 const { MssqlSessionStore } = require('./lib/mssql-session-store');
 const cargaTablas = require('./lib/carga-tablas');
 const { insumoQueFormaCiclo } = require('./lib/recetas');
+const { PREFIJO_07, empresaDePrefijo, esInsumo, rechazoCambioTipo } = require('./lib/productos');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -1429,6 +1430,12 @@ const checkOperaciones = (req, res, next) => {
 };
 
 
+// De los 07 solo se manejan Insumo e Insumo - Producto.
+const SQL_07_VISIBLE = "(P.CodPro NOT LIKE '07%' OR P.Tipo IN (1, 2))";
+// Productos activos cuya receta usa el producto P.
+const SQL_EN_RECETAS = `(SELECT COUNT(DISTINCT R.codProd) FROM Recetas R
+                    INNER JOIN Productos D ON D.CodPro = R.codProd AND D.Eliminado = 0 WHERE R.CodInsumo = P.CodPro)`;
+
 // 1. Cargar Listas Auxiliares (ACTUALIZADO CON VALORES)
 app.get('/api/productos/listas', isAuthenticated, checkOperaciones, async (req, res) => {
     try {
@@ -1479,9 +1486,9 @@ app.get('/api/productos/nuevo-codigo/:empresa', isAuthenticated, checkOperacione
     } catch (e) { res.status(500).send('Error código'); }
 });
 
-// 4. Buscar Productos
+// 4. Buscar Productos. En Cocineria también salen los 07, solo de tipo Insumo e Insumo - Producto.
 app.get('/api/productos/buscar', isAuthenticated, checkOperaciones, async (req, res) => {
-    const { q, empresa, page } = req.query;
+    const { q, empresa, page, tipo } = req.query; // tipo opcional: 1 a 4
     if (!exigirEmpresa(req, res, empresa, 'codigo_producto')) return;
     const pageNum = Math.max(1, parseInt(page) || 1);
     const pageSize = 50;
@@ -1492,15 +1499,19 @@ app.get('/api/productos/buscar', isAuthenticated, checkOperaciones, async (req, 
         const request = pool.request();
 
         let query = `
-            SELECT P.CodPro, P.Nombre, L.Descripcion as Linea, P.Stock, P.Costo, P.PventaMa 
+            SELECT P.CodPro, P.Nombre, P.Tipo, L.Descripcion as Linea, P.Unimed, T.c_describe as UnidadNombre,
+                   P.Stock, P.Costo, P.PventaMa, ${SQL_EN_RECETAS} AS EnRecetas
             FROM Productos P
             LEFT JOIN Lineas L ON P.Clinea = L.CodLinea
+            LEFT JOIN Tablas T ON T.n_codtabla = 536 AND T.n_numero = P.Unimed
             WHERE P.Eliminado = 0 
+              AND (P.CodPro LIKE @empresaLike${empresa === '02' ? " OR (P.Tipo IN (1, 2) AND P.CodPro LIKE '07%')" : ''})
         `;
+        request.input('empresaLike', sql.VarChar, `${empresa}%`);
 
-        if (empresa && empresa !== 'undefined' && empresa !== 'null' && empresa.trim() !== '') {
-            query += " AND P.CodPro LIKE @empresaLike";
-            request.input('empresaLike', sql.VarChar, `${empresa}%`);
+        if (['1', '2', '3', '4'].includes(tipo)) {
+            query += " AND P.Tipo = @tipo";
+            request.input('tipo', sql.Int, Number(tipo));
         }
 
         if (q && q !== 'undefined' && q.trim() !== '') {
@@ -1523,10 +1534,13 @@ app.get('/api/productos/buscar', isAuthenticated, checkOperaciones, async (req, 
 // 5. Obtener Producto por ID
 app.get('/api/productos/:id', isAuthenticated, checkOperaciones, async (req, res) => {
     try {
-        const codigoEmpresa = await empresaDeProducto(req.params.id);
+        const codigoEmpresa = empresaDePrefijo(await empresaDeProducto(req.params.id));
         if (!exigirEmpresa(req, res, codigoEmpresa, 'codigo_producto')) return;
         const pool = await getConnection();
-        const result = await pool.request().input('id', sql.Char(10), req.params.id).query("SELECT * FROM Productos WHERE CodPro = @id AND Eliminado = 0");
+        const result = await pool.request().input('id', sql.Char(10), req.params.id).query(`
+            SELECT P.*, (SELECT TOP 1 C.Descripcion FROM Clases C WHERE C.CodClase = P.Clase) AS ClaseNombre,
+                   ${SQL_EN_RECETAS} AS EnRecetas
+            FROM Productos P WHERE P.CodPro = @id AND P.Eliminado = 0 AND ${SQL_07_VISIBLE}`);
         if (result.recordset.length > 0) res.json(result.recordset[0]);
         else res.status(404).send('No encontrado');
     } catch (e) { res.status(500).send('Error producto'); }
@@ -1536,8 +1550,35 @@ app.get('/api/productos/:id', isAuthenticated, checkOperaciones, async (req, res
 app.post('/api/productos', isAuthenticated, checkOperaciones, async (req, res) => {
     const p = req.body;
     try {
-        if (!exigirEmpresa(req, res, String(p.CodPro || '').slice(0, 2), 'codigo_producto')) return;
+        const prefijo = String(p.CodPro || '').slice(0, 2);
+        if (!exigirEmpresa(req, res, empresaDePrefijo(prefijo), 'codigo_producto')) return;
+        if (p.isNew && prefijo === PREFIJO_07) {
+            return res.status(400).json({ message: 'Los productos nuevos de Cocineria llevan código 02.' });
+        }
+        // Al editar, costo, precio y comisión solo se graban si el usuario los cambió: la ficha los muestra redondeados.
+        if (!p.isNew && [p.costoEditado, p.precioEditado, p.comisionEditada].some(v => typeof v !== 'boolean')) {
+            return res.status(409).json({ message: 'La página está desactualizada. Recárguela y vuelva a editar el producto.' });
+        }
+        // El costo de los insumos se ingresa sin IGV y va igual en Costo y CosReal, como en el ERP.
+        const costoReal = Number(p.CosReal || 0);
+        const costo = esInsumo(p.Tipo) ? costoReal : Number(p.Costo || 0);
+        if ((p.isNew || p.costoEditado) && !(costoReal >= 0 && costo >= 0)) {
+            return res.status(400).json({ message: 'Ingrese un costo válido.' });
+        }
         const pool = await getConnection();
+
+        if (!p.isNew) {
+            const previo = await pool.request().input('id', sql.Char(10), p.CodPro).query(`
+                SELECT P.Tipo, ${SQL_EN_RECETAS} AS EnRecetas,
+                       (SELECT COUNT(*) FROM Recetas R WHERE R.codProd = P.CodPro) AS InsumosReceta
+                FROM Productos P WHERE P.CodPro = @id AND P.Eliminado = 0 AND ${SQL_07_VISIBLE}`);
+            const actual = previo.recordset[0];
+            if (!actual) return res.status(404).json({ message: 'El producto ya no está activo.' });
+            const rechazo = rechazoCambioTipo({
+                prefijo, tipo: actual.Tipo, enRecetas: actual.EnRecetas, insumosReceta: actual.InsumosReceta
+            }, p.Tipo);
+            if (rechazo) return res.status(409).json({ message: rechazo });
+        }
 
         // --- PASO 1: OBTENER FACTOR IGVV DE LA BD ---
         // Consultamos el porcentaje actual (Ej: 10.50)
@@ -1584,7 +1625,7 @@ app.post('/api/productos', isAuthenticated, checkOperaciones, async (req, res) =
             .input('stk', sql.Decimal(9, 2), p.Stock || 0)
             .input('afe', sql.Bit, p.Afecto)
             .input('tip', sql.Int, p.Tipo)
-            .input('cos', sql.Money, p.Costo)
+            .input('cos', sql.Money, costo)
 
             // USAMOS EL VALOR CALCULADO DINÁMICAMENTE
             .input('pvm', sql.Money, valorVentaBase)
@@ -1601,7 +1642,7 @@ app.post('/api/productos', isAuthenticated, checkOperaciones, async (req, res) =
             .input('reg', sql.Char(50), p.RegSanit || '')
             .input('tem', sql.Int, p.TemMax ?? p.TempMax ?? 0)
             .input('tmi', sql.Int, p.TemMin || 0)
-            .input('cre', sql.Money, p.CosReal || 0);
+            .input('cre', sql.Money, costoReal);
 
         if (p.isNew) {
             await request.query(`
@@ -1609,11 +1650,13 @@ app.post('/api/productos', isAuthenticated, checkOperaciones, async (req, res) =
                 VALUES (@cod, @nom, @bar, @lin, @cla, @pro, @pes, @min, @stk, @afe, @tip, @cos, @pvm, @pvi, @uni, @com, @comH, @comV, @comR, @reg, @tem, @tmi, @cre, 0)
             `);
         } else {
+            const importes = (p.costoEditado ? ', Costo=@cos, CosReal=@cre' : '')
+                + (p.precioEditado ? ', PventaMa=@pvm, PventaMi=@pvi' : '')
+                + (p.comisionEditada ? ', Comision=@com, ComisionH=@comH, ComisionV=@comV, ComisionR=@comR' : '');
             const result = await request.query(`
                 UPDATE Productos SET
                 Nombre=@nom, CodBar=@bar, Clinea=@lin, Clase=@cla, CodProv=@pro, Peso=@pes, Afecto=@afe, Tipo=@tip,
-                Costo=@cos, PventaMa=@pvm, PventaMi=@pvi, Unimed=@uni, Comision=@com, ComisionH=@comH, ComisionV=@comV, ComisionR=@comR, 
-                TemMax=@tem, TemMin=@tmi, CosReal=@cre
+                Unimed=@uni, TemMax=@tem, TemMin=@tmi${importes}
                 WHERE CodPro=@cod AND Eliminado = 0
             `);
             if (!result.rowsAffected[0]) return res.status(404).json({ message: 'El producto ya no está activo.' });
@@ -1625,7 +1668,7 @@ app.post('/api/productos', isAuthenticated, checkOperaciones, async (req, res) =
 // Eliminar Producto (Lógico)
 app.delete('/api/productos/:id', isAuthenticated, checkOperaciones, async (req, res) => {
     try {
-        const codigoEmpresa = await empresaDeProducto(req.params.id);
+        const codigoEmpresa = empresaDePrefijo(await empresaDeProducto(req.params.id));
         if (!exigirEmpresa(req, res, codigoEmpresa, 'codigo_producto')) return;
         const pool = await getConnection();
 
@@ -1638,7 +1681,8 @@ app.delete('/api/productos/:id', isAuthenticated, checkOperaciones, async (req, 
             .input('id', sql.Char(10), req.params.id)
             .input('stock', sql.Decimal(9, 2), Number(stock))
             .query(`UPDATE Productos SET Eliminado = 1
-                    WHERE CodPro = @id AND Eliminado = 0 AND COALESCE(Stock, 0) = @stock`);
+                    WHERE CodPro = @id AND Eliminado = 0 AND COALESCE(Stock, 0) = @stock
+                      AND (CodPro NOT LIKE '07%' OR Tipo IN (1, 2))`);
         if (!result.rowsAffected[0]) {
             return res.status(409).json({ message: 'El stock cambió o el producto ya no está activo. Revise el listado actualizado.' });
         }
@@ -2041,15 +2085,11 @@ const checkRecetas = (req, res, next) => {
     }
 };
 
-// Los productos 07 son de Cocineria (02), aunque ese prefijo no figura en Empresas_Acceso.
-const RECETAS_PREFIJO_COCINERIA = '07';
-const empresaDeReceta = prefijo => prefijo === RECETAS_PREFIJO_COCINERIA ? '02' : prefijo;
-
 // Devuelve el producto si el usuario puede ver/editar su receta; si no, responde el error y devuelve null.
 async function productoDeReceta(req, res, codProd) {
     const cod = String(codProd || '').trim();
     const prefijo = cod.slice(0, 2);
-    const empresa = empresaDeReceta(prefijo);
+    const empresa = empresaDePrefijo(prefijo);
     if (!exigirEmpresa(req, res, empresa, 'codigo_producto')) return null;
 
     const pool = await getConnection();
@@ -2061,7 +2101,7 @@ async function productoDeReceta(req, res, codProd) {
         return null;
     }
     const tipo = Number(producto.Tipo);
-    if (tipo !== 2 && (tipo !== 3 || prefijo === RECETAS_PREFIJO_COCINERIA)) {
+    if (tipo !== 2 && (tipo !== 3 || prefijo === PREFIJO_07)) {
         res.status(400).json({ message: 'Solo los platos y los Insumo - Producto tienen receta' });
         return null;
     }
@@ -2187,7 +2227,7 @@ app.post('/api/recetas', isAuthenticated, checkRecetas, async (req, res) => {
         if (!producto) return;
 
         const codigos = items.map(i => String(i?.codInsumo || '').trim());
-        const ajeno = codigos.find(c => empresaDeReceta(c.slice(0, 2)) !== producto.empresa);
+        const ajeno = codigos.find(c => empresaDePrefijo(c.slice(0, 2)) !== producto.empresa);
         if (ajeno !== undefined) {
             return res.status(400).json({ message: `El insumo ${ajeno || 'sin código'} no pertenece a la empresa de ${producto.cod} ${producto.nombre}` });
         }

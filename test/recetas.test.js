@@ -5,10 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const realSql = require('mssql');
 const { insumoQueFormaCiclo } = require('../lib/recetas');
+const { PREFIJO_07, empresaDePrefijo } = require('../lib/productos');
 
 // Ejecutar los manejadores del módulo sin iniciar el servidor ni conectar a Azure.
 const source = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
-const inicio = source.indexOf('const RECETAS_PREFIJO_COCINERIA');
+const inicio = source.indexOf('// Devuelve el producto si el usuario puede ver/editar su receta');
 const rutas = source.slice(inicio, source.indexOf('//  MÓDULO: AUDITORÍA', inicio));
 
 async function ejecutar(ruta, { empresas = ['02'], query = {}, params = {}, body = {}, producto, subrecetas = [], fallaInsert = false } = {}) {
@@ -40,7 +41,7 @@ async function ejecutar(ruta, { empresas = ['02'], query = {}, params = {}, body
     };
     const empresaAutorizada = (req, v) => empresas.includes(String(v || '').trim()) || null;
     vm.runInNewContext(rutas, {
-        app, console: { error() {} }, isAuthenticated: null, checkRecetas: null, insumoQueFormaCiclo, empresaAutorizada,
+        app, console: { error() {} }, isAuthenticated: null, checkRecetas: null, insumoQueFormaCiclo, empresaAutorizada, PREFIJO_07, empresaDePrefijo,
         sql: { ...realSql, Char: realSql.Char, Request, Transaction },
         getConnection: async () => ({ request: () => new Request() }),
         exigirEmpresa: (req, r, v) => empresaAutorizada(req, v) || (r.status(403).json({ message: 'No' }), null)

@@ -24,7 +24,7 @@
 }
 .prod-tools {
     display: grid;
-    grid-template-columns: minmax(170px, 24%) 1fr auto;
+    grid-template-columns: minmax(150px, 18%) minmax(150px, 18%) 1fr auto;
     gap: 16px;
     align-items: end;
     background: var(--card-bg);
@@ -64,12 +64,16 @@
 .prod-neutral:hover { background: var(--table-row-hover); }
 #prod-status, #prod-error { font-size: .9rem; margin: 12px 0 0; }
 #prod-status:empty, #prod-error:empty { display: none; }
+#p-recetas { margin: 0; font-size: .85rem; line-height: 1.4; color: var(--text-secondary); }
+#p-recetas:empty { display: none; }
+#p-recetas.prod-aviso { color: var(--prod-warning); font-weight: 600; }
 #prod-error { color: var(--prod-danger); margin: 0; padding: 8px 20px; }
 #productos-table { font-size: .92rem; }
-#productos-table :is(td,th) { padding: 10px 14px; }
+#productos-table :is(td,th) { padding: 10px; }
+#productos-table td:nth-child(n+3):nth-child(-n+5) { white-space: normal; }
 #productos-table th { font-size: .75rem; letter-spacing: .04em; }
 #productos-table small { display: block; font-size: .72rem; text-transform: none; color: var(--text-secondary); }
-#productos-table :is(th,td):nth-child(n+4) { text-align: right; }
+#productos-table :is(th,td):nth-child(n+6) { text-align: right; }
 #productos-table :is(th,td):last-child { text-align: center; width: 96px; }
 #productos-table td[colspan] { padding: 36px 12px; color: var(--text-secondary); }
 #productos-table td:first-child { color: var(--text-secondary); }
@@ -152,6 +156,10 @@
 #prod-description { color: var(--text-secondary); font-size: .92rem; }
 #prod-delete .prod-actions { padding: 16px 0 0; flex-wrap: wrap; }
 #prod-confirm { background: #bd2430; color: white; }
+@media (min-width: 761px) {
+    /* Editar y eliminar siempre a la vista si la tabla se desplaza. */
+    #productos-table :is(th,td):last-child:not([colspan]) { position: sticky; right: 0; background: var(--card-bg); }
+}
 @media (max-width: 760px) {
     .prod-tools, .prod-fields { grid-template-columns: minmax(0,1fr); padding: 12px; gap: 12px; }
     .prod-fields .prod-id, .prod-fields .prod-stock { grid-template-columns: repeat(2, minmax(0,1fr)); }

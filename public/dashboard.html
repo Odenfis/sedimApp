@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
     <link rel="stylesheet" href="style.css?v=20261226">
-    <link rel="stylesheet" href="css/productos.css?v=20261226">
+    <link rel="stylesheet" href="css/productos.css?v=20261227">
     <link rel="stylesheet" href="css/costeo-platos.css?v=20261223">
     <link rel="stylesheet" href="css/carga-tablas.css?v=20261225">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -436,6 +436,15 @@
                             <option value="06">Abruzzo</option>
                         </select>
                     </label>
+                    <label>Tipo
+                        <select id="prod-filter-tipo" onchange="buscarProductos(true)">
+                            <option value="">Todos</option>
+                            <option value="1">Insumo</option>
+                            <option value="2">Insumo - Producto</option>
+                            <option value="3">Producto</option>
+                            <option value="4">Servicio</option>
+                        </select>
+                    </label>
                     <label>Buscar producto
                         <input type="search" id="prod-search" placeholder="Nombre o código" oninput="buscarProductos(true)">
                     </label>
@@ -445,7 +454,7 @@
                 <div class="table-container">
                     <table id="productos-table" aria-label="Productos activos">
                         <thead><tr>
-                            <th>Código</th><th>Nombre</th><th>Línea</th><th>Stock</th>
+                            <th>Código</th><th>Nombre</th><th>Tipo</th><th>Línea</th><th>Unidad</th><th>Stock</th>
                             <th>Costo <small>sin IGV</small></th><th>Venta <small>sin IGV</small></th><th>Acciones</th>
                         </tr></thead>
                         <tbody></tbody>
@@ -1950,15 +1959,16 @@
                         <legend>Clasificación</legend>
                         <label>Línea<select id="p-linea" onchange="cargarClases(this.value)" required></select></label>
                         <label>Clase<select id="p-clase" required></select></label>
-                        <label>Tipo de producto<select id="p-tipo" required></select></label>
-                        <label>Unidad de medida<select id="p-unimed" required></select></label>
+                        <label>Tipo de producto<select id="p-tipo" onchange="cambiarTipoProducto()" required></select></label>
+                        <label>Unidad de medida<select id="p-unimed" onchange="avisarRecetas()" required></select></label>
                         <label class="prod-wide">Proveedor<select id="p-proveedor" required></select></label>
+                        <p id="p-recetas" class="prod-wide" role="status"></p>
                     </fieldset>
                     <fieldset>
                         <legend>Costos y precios</legend>
                         <label class="prod-wide prod-check"><input type="checkbox" id="p-afecto" checked onchange="calcularPrecios(); calcularVenta()"> Afecto al IGV</label>
-                        <label>Costo real<input type="number" id="p-costoreal" step="0.01" required oninput="calcularPrecios()"></label>
-                        <label>Costo sin IGV<input type="number" id="p-costo" readonly></label>
+                        <label><span id="p-costoreal-label">Costo real</span><input type="number" id="p-costoreal" step="0.01" required oninput="calcularPrecios()"></label>
+                        <label><span id="p-costo-label">Costo sin IGV</span><input type="number" id="p-costo" readonly></label>
                         <label>Precio final<input type="number" id="p-preciofinal" step="0.01" required oninput="calcularVenta()"></label>
                         <label>Venta sin IGV<input type="number" id="p-pventa" readonly></label>
                     </fieldset>
@@ -2013,7 +2023,7 @@
     </div>
 
     <script src="js/ive-agrupacion.js?v=20261211"></script>
-    <script src="js/productos.js?v=20261226"></script>
+    <script src="js/productos.js?v=20261227"></script>
     <script src="script.js?v=20261227"></script>
     <script src="js/costeo-platos.js?v=20261223"></script>
     <script src="js/carga-tablas.js?v=20261225"></script>

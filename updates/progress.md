@@ -1794,7 +1794,26 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Verificado: suite 127/127; pantalla en Chrome sin ventana, con lecturas reales de Azure SQL y guardado simulado. No se grabó nada en la base.
 - Fuera de este cambio: Productos Almacén no muestra los `07` ni en Cocineria (filtra por `02`), así que su unidad no se puede corregir desde el
   panel. Los 156 `07` activos de tipo 3 siguen sin receta: los revisados son artículos, no platos.
-- Estado: ✅ implementado y probado en local; falta commit, despliegue (reiniciar el servidor) y guardar una receta con sesión real.
+- Estado: ✅ implementado y probado en local; en `main` (`57943a0`). Falta desplegar (reiniciar el servidor) y guardar una receta con sesión real.
+
+**27/12/2026** — Productos Almacén: Insumos e Insumo - Producto por empresa
+- Cocineria ahora ve también sus `07` de tipo 1 (823) y 2 (107); se abren, editan y dan de baja solo con acceso a Cocineria. Los `07` de tipo Producto
+  (156) y Servicio (16) no se muestran hasta nuevo aviso del usuario.
+- Los productos nuevos de Cocineria llevan siempre código `02`, por decisión de la alta dirección: el `07` se usó solo un tiempo. El servidor rechaza
+  altas `07`; los existentes conservan su código.
+- Listado con filtro por tipo y columnas Tipo y Unidad.
+- Corrige un riesgo: la ficha recalculaba el costo (costo real / 1.18) al abrirse, y guardar cualquier cambio lo alteraba en casi todos los insumos.
+  Ahora costo, precio y comisión solo se graban si el usuario los cambia, en todos los tipos (849 productos tienen comisiones distintas por columna y
+  antes se igualaban al guardar). No se revisó si ediciones anteriores ya habían alterado costos.
+- Costo de los tipos 1 y 2: se ingresa sin IGV (confirmado por el usuario) y se graba igual en `Costo` y `CosReal`, como `sp_Productos_Modificar`.
+- La ficha conserva la unidad 2 (Kilos, sin fila en `Tablas`), "Sin unidad" y las clases ajenas a la línea.
+- Muestra en cuántas recetas activas se usa el producto y avisa al cambiar su unidad o darlo de baja. El servidor rechaza cambios de tipo que dejen
+  una receta inválida.
+- Archivos: `server.js`, `lib/productos.js` (nuevo), `public/js/productos.js` y `public/css/productos.css` (`?v=20261227`), `public/dashboard.html`,
+  `test/productos.test.js`, `test/recetas.test.js`.
+- Verificado: suite 132/132; Chrome sin ventana con lecturas reales de Azure SQL y escrituras simuladas (claro, oscuro y ancho móvil). No se grabó nada.
+- Estado: ✅ implementado y probado en local; falta commit, despliegue (reiniciar el servidor) y un guardado con sesión real. Una pestaña abierta
+  con la versión anterior recibe un aviso de recargar al guardar una edición.
 
 ---
 
@@ -1843,7 +1862,10 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 18. `sp_abonos_banco`: confirmar si el límite de las 15:00 causó los cierres con fecha del día anterior. Por ahora se deja como está.
 
 19. Gestión de Recetas, tipo 2 y `07` solo de Cocineria (26 y 27/12/2026): commit, desplegar reiniciando el servidor y probar el guardado con una sesión real. Revisar con el
-    cliente la unidad de los `07` en Gramos, Onzas o sin unidad.
+    cliente la unidad de los `07` en Gramos, Onzas o sin unidad: ya se puede corregir desde Productos Almacén.
+20. Productos Almacén, Insumos e Insumo - Producto (27/12/2026): commit, desplegar reiniciando el servidor y, con sesión real, cambiar solo el nombre
+    de un insumo y comprobar que su costo no varía.
+
 ---
 
 ## 8. Notas
@@ -1855,7 +1877,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Productos Almacén, Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261227`, `js/productos.js` y `css/productos.css` en `20261226`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261226`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261227`, `js/productos.js` y `css/productos.css` en `20261227`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261226`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.
