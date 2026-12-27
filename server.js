@@ -19,6 +19,7 @@ const { parseOffsetCliente, metadatosTimezone, etiquetaUtc } = require('./lib/ti
 const { crearLimitador } = require('./lib/rate-limiter');
 const { MssqlSessionStore } = require('./lib/mssql-session-store');
 const cargaTablas = require('./lib/carga-tablas');
+const { insumoQueFormaCiclo } = require('./lib/recetas');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -2040,30 +2041,70 @@ const checkRecetas = (req, res, next) => {
     }
 };
 
-// 1. Buscar Productos para Recetas (Con filtro de Empresa)
+// Los productos 07 son compartidos por Cocineria (02), Mar Picante (04) y Abruzzo (06): no tienen empresa propia.
+const RECETAS_PREFIJO_COMPARTIDO = '07';
+const RECETAS_EMPRESAS = ['02', '04', '06'];
+
+// Devuelve el producto si el usuario puede ver/editar su receta; si no, responde el error y devuelve null.
+async function productoDeReceta(req, res, codProd) {
+    const cod = String(codProd || '').trim();
+    const prefijo = cod.slice(0, 2);
+    if (prefijo === RECETAS_PREFIJO_COMPARTIDO) {
+        if (!RECETAS_EMPRESAS.some(e => empresaAutorizada(req, e, 'codigo_producto'))) {
+            res.status(403).json({ message: 'No tiene acceso a la empresa solicitada' });
+            return null;
+        }
+    } else if (!exigirEmpresa(req, res, prefijo, 'codigo_producto')) return null;
+
+    const pool = await getConnection();
+    const result = await pool.request().input('cod', sql.Char(10), cod)
+        .query('SELECT CodPro, Nombre, Tipo FROM Productos WHERE CodPro = @cod AND Eliminado = 0');
+    const producto = result.recordset[0];
+    if (!producto) {
+        res.status(404).json({ message: 'El producto no existe o está dado de baja' });
+        return null;
+    }
+    const tipo = Number(producto.Tipo);
+    if (tipo !== 2 && (tipo !== 3 || prefijo === RECETAS_PREFIJO_COMPARTIDO)) {
+        res.status(400).json({ message: 'Solo los platos y los Insumo - Producto tienen receta' });
+        return null;
+    }
+    return { cod, nombre: String(producto.Nombre || '').trim(), tipo, compartido: prefijo === RECETAS_PREFIJO_COMPARTIDO };
+}
+
+// 1. Buscar Productos para Recetas: platos (3) de la empresa e Insumo - Producto (2) de la empresa o compartidos (07)
 app.get('/api/recetas/productos/buscar', isAuthenticated, checkRecetas, async (req, res) => {
-    const { q, empresa } = req.query; // Recibimos 'empresa'
+    const { q, empresa, tipo } = req.query; // tipo opcional: 2 o 3
     if (!exigirEmpresa(req, res, empresa, 'codigo_producto')) return;
     try {
         const pool = await getConnection();
 
-        let query = "SELECT TOP 20 CodPro, Nombre FROM Productos WHERE Eliminado = 0 AND Tipo = 3";
+        const request = pool.request()
+            .input('empresa', sql.VarChar, empresa)
+            .input('compartido', sql.VarChar, RECETAS_PREFIJO_COMPARTIDO);
 
-        const request = pool.request();
+        let query = `
+            SELECT TOP 20 P.CodPro, P.Nombre, P.Unimed, T.c_describe as UnidadNombre,
+                   P.Tipo, TT.c_describe as TipoNombre
+            FROM Productos P
+            LEFT JOIN Tablas T ON T.n_codtabla = 536 AND T.n_numero = P.Unimed
+            LEFT JOIN Tablas TT ON TT.n_codtabla = 10 AND TT.n_numero = P.Tipo
+            WHERE P.Eliminado = 0 AND P.Tipo IN (2, 3)
+              AND (P.CodPro LIKE @empresa + '%' OR (P.Tipo = 2 AND P.CodPro LIKE @compartido + '%'))
+        `;
 
-        // Filtro por Empresa (Prefijo)
-        if (empresa) {
-            query += " AND CodPro LIKE @empresa + '%'";
-            request.input('empresa', sql.VarChar, empresa);
+        if (tipo === '2' || tipo === '3') {
+            query += " AND P.Tipo = @tipo";
+            request.input('tipo', sql.Int, Number(tipo));
         }
 
         // Filtro por Texto
         if (q) {
-            query += " AND (Nombre LIKE @q OR CodPro LIKE @q)";
+            query += " AND (P.Nombre LIKE @q OR P.CodPro LIKE @q)";
             request.input('q', sql.VarChar, `%${q}%`);
         }
 
-        const result = await request.query(query + " ORDER BY Nombre");
+        const result = await request.query(query + " ORDER BY P.Nombre");
         res.json(result.recordset);
     } catch (e) {
         console.error(e);
@@ -2074,7 +2115,7 @@ app.get('/api/recetas/productos/buscar', isAuthenticated, checkRecetas, async (r
 // 2. Buscar Insumos (Tipo 1 = Insumo, Tipo 2 = Insumo - Producto; ver Tablas n_codtabla = 10)
 // Nota: Traemos la Unidad de Medida y el nombre del Tipo directamente aquí - CON FILTRO DE EMPRESA ESPECIAL
 app.get('/api/recetas/insumos/buscar', isAuthenticated, checkRecetas, async (req, res) => {
-    const { q, empresa } = req.query; // Recibimos empresa
+    const { q, empresa, producto } = req.query; // producto: código cuya receta se está editando
     if (!exigirEmpresa(req, res, empresa, 'codigo_producto')) return;
     try {
         const pool = await getConnection();
@@ -2090,12 +2131,15 @@ app.get('/api/recetas/insumos/buscar', isAuthenticated, checkRecetas, async (req
         `;
 
         // LÓGICA DE FILTRADO POR EMPRESA
-        if (empresa === '02') {
+        if (String(producto || '').startsWith(RECETAS_PREFIJO_COMPARTIDO)) {
+            // Receta compartida por las tres empresas: solo insumos 07
+            query += " AND P.CodPro LIKE '07%'";
+        } else if (empresa === '02') {
             // Caso Cocineria: Insumos 02 o 07
             query += " AND (P.CodPro LIKE '02%' OR P.CodPro LIKE '07%')";
         } else if (empresa) {
-            // Casos Mar Picante (04) y Abruzzo (06)
-            query += " AND P.CodPro LIKE @empresa + '%'";
+            // Casos Mar Picante (04) y Abruzzo (06): los propios y los Insumo - Producto compartidos (07)
+            query += " AND (P.CodPro LIKE @empresa + '%' OR (P.Tipo = 2 AND P.CodPro LIKE '07%'))";
             request.input('empresa', sql.VarChar, empresa);
         }
 
@@ -2117,7 +2161,8 @@ app.get('/api/recetas/insumos/buscar', isAuthenticated, checkRecetas, async (req
 app.get('/api/recetas/:codProd', isAuthenticated, checkRecetas, async (req, res) => {
     const { codProd } = req.params;
     try {
-        if (!exigirEmpresa(req, res, String(codProd).slice(0, 2), 'codigo_producto')) return;
+        const producto = await productoDeReceta(req, res, codProd);
+        if (!producto) return;
         const pool = await getConnection();
         // Join para traer nombre del insumo y nombre de la unidad
         const query = `
@@ -2129,34 +2174,61 @@ app.get('/api/recetas/:codProd', isAuthenticated, checkRecetas, async (req, res)
             LEFT JOIN Tablas TT ON TT.n_codtabla = 10 AND TT.n_numero = P.Tipo
             WHERE R.codProd = @cod
         `;
-        const result = await pool.request().input('cod', sql.Char(10), codProd).query(query);
+        const result = await pool.request().input('cod', sql.Char(10), producto.cod).query(query);
         res.json(result.recordset);
-    } catch (e) { res.status(500).send('Error cargando receta'); }
+    } catch (e) { console.error(e); res.status(500).json({ message: 'Error cargando receta' }); }
 });
 
 // 4. Guardar Receta (Transacción: Borrar anteriores -> Insertar nuevas)
 app.post('/api/recetas', isAuthenticated, checkRecetas, async (req, res) => {
     const { codProd, items } = req.body; // items es array: [{codInsumo, cantidad, unimed}, ...]
 
-    if (!codProd) return res.status(400).send("Falta código producto");
-    if (!exigirEmpresa(req, res, String(codProd).slice(0, 2), 'codigo_producto')) return;
+    if (!codProd) return res.status(400).json({ message: 'Falta código producto' });
+    // Sin una lista explícita no se toca la receta: solo [] significa "dejarla vacía".
+    if (!Array.isArray(items)) return res.status(400).json({ message: 'Falta la lista de insumos' });
 
-    const transaction = new sql.Transaction(await getConnection());
+    let transaction;
+    let iniciada = false;
 
     try {
+        const producto = await productoDeReceta(req, res, codProd);
+        if (!producto) return;
+
+        const codigos = items.map(i => String(i?.codInsumo || '').trim());
+        if (producto.compartido && codigos.some(c => !c.startsWith(RECETAS_PREFIJO_COMPARTIDO))) {
+            return res.status(400).json({ message: 'La receta de un producto compartido (07) solo admite insumos 07' });
+        }
+
+        const pool = await getConnection();
+        const subrecetas = await pool.request().query(`
+            SELECT R.codProd, R.CodInsumo FROM Recetas R
+            INNER JOIN Productos P ON P.CodPro = R.codProd WHERE P.Tipo = 2`);
+        const causante = insumoQueFormaCiclo(producto.cod, codigos, subrecetas.recordset);
+        if (causante) {
+            const insumo = items[codigos.indexOf(causante)];
+            const nombre = `${causante} ${String(insumo.nombreInsumo || '').trim()}`.trim();
+            return res.status(400).json({
+                message: causante === producto.cod
+                    ? `${nombre} no puede ser insumo de sí mismo`
+                    : `No se puede usar ${nombre}: su propia receta ya contiene ${producto.cod} ${producto.nombre}`
+            });
+        }
+
+        transaction = new sql.Transaction(pool);
         await transaction.begin();
+        iniciada = true;
         const request = new sql.Request(transaction);
 
         // A. Eliminar receta anterior de este producto (Limpieza)
-        await request.input('prod', sql.Char(10), codProd)
+        await request.input('prod', sql.Char(10), producto.cod)
             .query("DELETE FROM Recetas WHERE codProd = @prod");
 
         // B. Insertar nuevos ingredientes
-        if (items && items.length > 0) {
+        if (items.length > 0) {
             for (const item of items) {
                 const reqItem = new sql.Request(transaction);
                 await reqItem
-                    .input('prod', sql.Char(10), codProd)
+                    .input('prod', sql.Char(10), producto.cod)
                     .input('ins', sql.Char(10), item.codInsumo)
                     .input('cant', sql.Decimal(9, 2), item.cantidad)
                     .input('uni', sql.Int, item.unimed)
@@ -2169,9 +2241,9 @@ app.post('/api/recetas', isAuthenticated, checkRecetas, async (req, res) => {
         res.json({ message: 'Receta guardada correctamente' });
 
     } catch (e) {
-        if (transaction) await transaction.rollback();
         console.error(e);
-        res.status(500).send('Error al guardar receta');
+        if (iniciada) await transaction.rollback().catch(err => console.error(err));
+        res.status(500).json({ message: 'Error al guardar receta' });
     }
 });
 

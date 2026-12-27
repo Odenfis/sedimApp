@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
-    <link rel="stylesheet" href="style.css?v=20261215">
+    <link rel="stylesheet" href="style.css?v=20261226">
     <link rel="stylesheet" href="css/productos.css?v=20261226">
     <link rel="stylesheet" href="css/costeo-platos.css?v=20261223">
     <link rel="stylesheet" href="css/carga-tablas.css?v=20261225">
@@ -836,9 +836,9 @@
                 <div class="card-simple"
                     style="margin-bottom: 20px; padding: 20px; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px;">
                     <h3 style="margin-bottom: 15px; font-size: 1rem; color: var(--text-secondary);">1. Selecciona el
-                        Producto (Plato)</h3>
+                        Producto (Plato o Insumo - Producto)</h3>
 
-                    <div style="display: flex; gap: 15px; align-items: center;">
+                    <div style="display: flex; flex-wrap: wrap; gap: 15px; align-items: center;">
 
                         <!-- A. Filtro Empresa -->
                         <div style="width: 200px;">
@@ -849,9 +849,19 @@
                             </select>
                         </div>
 
+                        <!-- Tipo de producto -->
+                        <div style="width: 200px;">
+                            <select id="rec-filter-tipo" onchange="limpiarBusquedaReceta()" aria-label="Tipo de producto"
+                                style="width: 100%;">
+                                <option value="" selected>Todos los tipos</option>
+                                <option value="3">Producto (Plato)</option>
+                                <option value="2">Insumo - Producto</option>
+                            </select>
+                        </div>
+
                         <!-- B. Buscador -->
-                        <div style="flex: 1; position: relative;">
-                            <input type="text" id="rec-prod-search" placeholder="Buscar producto (Tipo 3)..."
+                        <div style="flex: 1; min-width: 220px; position: relative;">
+                            <input type="text" id="rec-prod-search" placeholder="Buscar por nombre o código..."
                                 onkeyup="buscarProdReceta(this.value)" autocomplete="off" style="width: 100%;">
                             <input type="hidden" id="rec-prod-id">
                             <!-- Lista desplegable de sugerencias -->
@@ -2004,7 +2014,7 @@
 
     <script src="js/ive-agrupacion.js?v=20261211"></script>
     <script src="js/productos.js?v=20261226"></script>
-    <script src="script.js?v=20261226"></script>
+    <script src="script.js?v=20261226b"></script>
     <script src="js/costeo-platos.js?v=20261223"></script>
     <script src="js/carga-tablas.js?v=20261225"></script>
 </body>

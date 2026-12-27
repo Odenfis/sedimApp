@@ -1767,6 +1767,21 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Pendiente de despliegue y verificación con sesión real y datos de prueba en Azure SQL. Actualizar servidor y panel juntos,
   reiniciar el proceso y recargar las pestañas abiertas. No requiere migración de esquema.
 
+**26/12/2026** — Gestión de Recetas: productos Tipo 2 (Insumo - Producto)
+- El buscador del paso 1 trae platos (tipo 3) de la empresa e Insumo - Producto (tipo 2) propios y del prefijo `07`, con filtro y etiqueta de tipo.
+- Los `07` (107 activos) son compartidos por Cocineria, Mar Picante y Abruzzo: cada uno tiene una sola receta, editable con acceso a cualquiera
+  de las tres. La pantalla lo avisa al abrir y al guardar. Una receta `07` solo admite insumos `07`.
+- Mar Picante y Abruzzo ahora también pueden usar los tipo 2 `07` como insumo de sus platos.
+- La receta de un tipo 2 se ingresa por 1 unidad del producto (confirmado por el usuario), igual que la calcula Costo VS Venta. Al guardarla,
+  ese estudio usa el costo de la receta en lugar del costo del ERP.
+- El servidor valida que el producto exista, esté activo y sea tipo 2 o 3, y rechaza ciclos (`lib/recetas.js`). Guardar exige la lista de insumos,
+  y si la receta no se pudo abrir la pantalla no deja guardar, para no sobrescribirla vacía.
+- Stock: el ERP descuenta un solo nivel (`sp_actualiza_insumos`). Vender un plato baja el stock del tipo 2, no el de los insumos de su receta.
+- `Recetas.Cantidad` guarda 2 decimales: se rechaza menos de 0.01 y se avisa en productos por Gramos u Onzas (6 y 9 en `07`) o sin unidad (2 en `07`).
+- Archivos: `server.js`, `lib/recetas.js`, `public/dashboard.html`, `public/script.js` (`?v=20261226b`), `public/style.css` (`?v=20261226`), `test/recetas.test.js`.
+- Verificado: suite 126/126; Chrome con lecturas reales de Azure SQL y guardado simulado (claro, oscuro y ancho móvil). No se grabó nada en la base.
+- Estado: ✅ implementado y probado en local; falta commit, despliegue (reiniciar el servidor; sin pasos en la base) y guardar una receta con sesión real.
+
 ---
 
 ## 7. Próximos pasos
@@ -1813,6 +1828,8 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 17. Definir la regla por documento de `CtaCliente` para esa misma pantalla (no tiene columna de empresa).
 18. `sp_abonos_banco`: confirmar si el límite de las 15:00 causó los cierres con fecha del día anterior. Por ahora se deja como está.
 
+19. Gestión de Recetas, tipo 2 (26/12/2026): commit, desplegar reiniciando el servidor y probar el guardado con una sesión real. Revisar con el
+    cliente la unidad de los `07` en Gramos, Onzas o sin unidad.
 ---
 
 ## 8. Notas
@@ -1824,7 +1841,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Productos Almacén, Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js`, `js/productos.js` y `css/productos.css` en `20261226`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261215`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261226b`, `js/productos.js` y `css/productos.css` en `20261226`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261226`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

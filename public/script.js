@@ -17,6 +17,8 @@ let reportCargosDebounceTimer;
 // Variables Recetas
 let recetaItems = []; // Array temporal de la receta actual
 let debounceReceta;
+let recetaProducto = null; // Producto elegido en el buscador
+let recetaCargada = null; // Código cuya receta se abrió bien (sin esto no se permite guardar)
 
 //Variables para reporte de CtaProveedores
 let spPage = 1;
@@ -1281,10 +1283,11 @@ async function exportarExcelSaldoProv() {
 //  MÓDULO: GESTIÓN RECETAS
 // ==========================================
 
-// 1. Buscar Producto Maestro (Tipo 3) - CON FILTRO EMPRESA
+// 1. Buscar Producto Maestro (Tipo 3 = Plato, Tipo 2 = Insumo - Producto) - CON FILTRO EMPRESA
 async function buscarProdReceta(texto) {
     const box = document.getElementById('rec-prod-suggestions');
     const empresa = document.getElementById('rec-filter-empresa').value; // Obtener empresa
+    const tipo = document.getElementById('rec-filter-tipo').value;
 
     if (texto.length < 2) { box.style.display = 'none'; return; }
 
@@ -1292,7 +1295,7 @@ async function buscarProdReceta(texto) {
     debounceReceta = setTimeout(async () => {
         try {
             // Enviamos el parámetro empresa en la URL
-            const res = await fetch(`/api/recetas/productos/buscar?q=${encodeURIComponent(texto)}&empresa=${empresa}`);
+            const res = await fetch(`/api/recetas/productos/buscar?q=${encodeURIComponent(texto)}&empresa=${empresa}&tipo=${tipo}`);
             const data = await res.json();
 
             box.innerHTML = '';
@@ -1301,7 +1304,7 @@ async function buscarProdReceta(texto) {
                 data.forEach(p => {
                     const div = document.createElement('div');
                     div.className = 'suggestion-item';
-                    div.innerText = `${p.CodPro} - ${p.Nombre}`;
+                    div.innerHTML = `${escapeHtmlCfg(p.CodPro)} - ${escapeHtmlCfg(p.Nombre)}${badgeTipoInsumo(p.Tipo, p.TipoNombre)}`;
                     div.onclick = () => seleccionarProductoReceta(p);
                     box.appendChild(div);
                 });
@@ -1314,6 +1317,9 @@ async function buscarProdReceta(texto) {
 
 // Función auxiliar para limpiar si cambia el combo
 function limpiarBusquedaReceta() {
+    clearTimeout(debounceReceta);
+    recetaProducto = null;
+    recetaCargada = null;
     document.getElementById('rec-prod-search').value = '';
     document.getElementById('rec-prod-id').value = '';
     document.getElementById('rec-prod-suggestions').style.display = 'none';
@@ -1323,10 +1329,13 @@ function limpiarBusquedaReceta() {
 }
 
 function seleccionarProductoReceta(p) {
+    recetaProducto = p;
+    recetaCargada = null;
     document.getElementById('rec-prod-search').value = `${p.CodPro} - ${p.Nombre}`;
     document.getElementById('rec-prod-id').value = p.CodPro;
     document.getElementById('rec-prod-suggestions').style.display = 'none';
     document.getElementById('btn-cargar-receta').disabled = false;
+    document.getElementById('rec-prod-selected-name').style.display = 'none';
 
     // Resetear vista inferior si cambia producto
     document.getElementById('receta-workspace').style.display = 'none';
@@ -1337,15 +1346,21 @@ async function cargarRecetaActual() {
     const codProd = document.getElementById('rec-prod-id').value;
     if (!codProd) return;
 
-    // Mostrar workspace
-    document.getElementById('receta-workspace').style.display = 'block';
+    const workspace = document.getElementById('receta-workspace');
+    workspace.style.display = 'none';
 
-    // Limpiar array local
+    // Limpiar array local y el insumo a medio agregar
     recetaItems = [];
+    recetaCargada = null;
+    limpiarInsumoReceta();
 
     try {
-        const res = await fetch(`/api/recetas/${codProd}`);
+        const res = await fetch(`/api/recetas/${encodeURIComponent(codProd.trim())}`);
+        if (!res.ok) throw new Error(await mensajeErrorReceta(res, 'Error al cargar receta existente'));
         const data = await res.json();
+        // Se eligió otro producto mientras cargaba
+        if (document.getElementById('rec-prod-id').value !== codProd) return;
+        recetaItems = [];
 
         // Mapear datos BD a nuestro array local
         data.forEach(row => {
@@ -1361,16 +1376,50 @@ async function cargarRecetaActual() {
         });
 
         renderTablaReceta();
-    } catch (e) { console.error(e); alert('Error al cargar receta existente'); }
+        mostrarAvisoReceta(recetaProducto);
+        recetaCargada = codProd;
+        workspace.style.display = 'block';
+    } catch (e) { console.error(e); alert(e.message || 'Error al cargar receta existente'); }
 }
 
-// Etiqueta visual del tipo de insumo (Tablas n_codtabla = 10: 1 Insumo, 2 Insumo - Producto)
+async function mensajeErrorReceta(res, porDefecto) {
+    const data = await res.json().catch(() => null);
+    return data?.message || porDefecto;
+}
+
+// Los productos 07 son de las tres empresas: su receta es una sola
+function esRecetaCompartida(codProd) {
+    return String(codProd || '').startsWith('07');
+}
+
+// Aviso de un Insumo - Producto: la receta se ingresa por 1 unidad del producto
+function mostrarAvisoReceta(p) {
+    const box = document.getElementById('rec-prod-selected-name');
+    if (!p || Number(p.Tipo) !== 2) { box.style.display = 'none'; return; }
+
+    const unimed = Number(p.Unimed) || 0;
+    // La unidad 2 no tiene fila en Tablas 536; Costo VS Venta la trata como Kilos
+    const unidad = (p.UnidadNombre || '').trim() || (unimed === 2 ? 'Kilos' : '');
+    const lineas = [unidad
+        ? `Ingrese las cantidades para preparar 1 (${unidad}) de ${p.Nombre.trim()}.`
+        : `${p.Nombre.trim()} no tiene unidad de medida asignada. Corríjala en Productos antes de crear su receta.`];
+    if (unimed === 3 || unimed === 9) {
+        lineas.push('Las cantidades se guardan con 2 decimales: con una unidad tan pequeña la receta pierde precisión. Conviene revisar la unidad del producto.');
+    }
+    if (esRecetaCompartida(p.CodPro)) {
+        lineas.push('Receta compartida: los cambios afectan a Cocineria, Mar Picante y Abruzzo.');
+    }
+    box.innerHTML = lineas.map(l => `<div>${escapeHtmlCfg(l)}</div>`).join('');
+    box.style.display = 'block';
+}
+
+// Etiqueta visual del tipo (Tablas n_codtabla = 10: 1 Insumo, 2 Insumo - Producto, 3 Producto)
 function badgeTipoInsumo(tipo, tipoNombre) {
     const t = parseInt(tipo, 10);
     if (!t) return '';
-    const fallback = { 1: 'Insumo', 2: 'Insumo - Producto' };
-    const texto = tipoNombre || fallback[t] || `Tipo ${t}`;
-    const clase = (t === 1 || t === 2) ? `rec-tipo-${t}` : 'rec-tipo-otro';
+    const fallback = { 1: 'Insumo', 2: 'Insumo - Producto', 3: 'Producto' };
+    const texto = String(tipoNombre || '').trim() || fallback[t] || `Tipo ${t}`;
+    const clase = (t >= 1 && t <= 3) ? `rec-tipo-${t}` : 'rec-tipo-otro';
     return `<span class="rec-tipo-badge ${clase}">${escapeHtmlCfg(texto)}</span>`;
 }
 
@@ -1379,6 +1428,7 @@ async function buscarInsumoReceta(texto) {
     const box = document.getElementById('rec-ins-suggestions');
     // Obtenemos la empresa seleccionada arriba
     const empresa = document.getElementById('rec-filter-empresa').value;
+    const producto = document.getElementById('rec-prod-id').value.trim();
 
     if (texto.length < 2) { box.style.display = 'none'; return; }
 
@@ -1386,7 +1436,7 @@ async function buscarInsumoReceta(texto) {
     debounceReceta = setTimeout(async () => {
         try {
             // Enviamos el parámetro empresa
-            const res = await fetch(`/api/recetas/insumos/buscar?q=${encodeURIComponent(texto)}&empresa=${empresa}`);
+            const res = await fetch(`/api/recetas/insumos/buscar?q=${encodeURIComponent(texto)}&empresa=${empresa}&producto=${encodeURIComponent(producto)}`);
             const data = await res.json();
 
             box.innerHTML = '';
@@ -1429,6 +1479,14 @@ function agregarInsumoALista() {
         alert("Seleccione un insumo y una cantidad válida");
         return;
     }
+    if (cant < 0.01) {
+        alert("La cantidad mínima es 0.01: la receta se guarda con 2 decimales");
+        return;
+    }
+    if (id.trim() === document.getElementById('rec-prod-id').value.trim()) {
+        alert("Un producto no puede ser insumo de sí mismo");
+        return;
+    }
 
     // Verificar si ya existe para sumar cantidad o avisar
     const existente = recetaItems.find(i => i.codInsumo === id);
@@ -1450,7 +1508,12 @@ function agregarInsumoALista() {
 
     renderTablaReceta();
 
-    // Limpiar inputs detalle
+    limpiarInsumoReceta();
+}
+
+// Limpiar inputs detalle
+function limpiarInsumoReceta() {
+    document.getElementById('rec-ins-suggestions').style.display = 'none';
     document.getElementById('rec-ins-search').value = '';
     document.getElementById('rec-ins-id').value = '';
     document.getElementById('rec-ins-tipo').value = '';
@@ -1499,9 +1562,12 @@ async function guardarRecetaDB() {
     const codProd = document.getElementById('rec-prod-id').value;
 
     if (!codProd) { alert("Error: No hay producto seleccionado"); return; }
+    if (recetaCargada !== codProd) { alert("Abra primero la receta con el botón Seleccionar"); return; }
     // Nota: Permitimos guardar receta vacía (sería como borrar la receta)
 
-    if (!confirm("¿Guardar cambios en la receta? Se sobrescribirá la receta anterior.")) return;
+    const avisoCompartida = esRecetaCompartida(codProd)
+        ? "\n\nReceta compartida: el cambio afecta a Cocineria, Mar Picante y Abruzzo." : "";
+    if (!confirm("¿Guardar cambios en la receta? Se sobrescribirá la receta anterior." + avisoCompartida)) return;
 
     try {
         const res = await fetch('/api/recetas', {
@@ -1516,7 +1582,7 @@ async function guardarRecetaDB() {
         if (res.ok) {
             alert("Receta guardada correctamente");
         } else {
-            alert("Error al guardar");
+            alert(await mensajeErrorReceta(res, "Error al guardar"));
         }
     } catch (e) {
         console.error(e);
