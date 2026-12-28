@@ -58,7 +58,7 @@ en la carpeta `public/`.
 ```
 
 - **Frontend estático** en `public/`: `login.html`, `dashboard.html` (SPA en un único HTML),
-  `script.js` (lógica y llamadas `fetch`), `style.css`, assets de marca. Productos Almacén usa `js/productos.js` y `css/productos.css`.
+  `script.js` (lógica y llamadas `fetch`), `style.css`, assets de marca. Productos Almacén usa `js/productos.js` y `css/productos.css`; Gestión de Recetas, `js/recetas.js` y `css/recetas.css`.
 - **API REST** en `server.js`: rutas bajo `/api/*`, protección mediante `isAuthenticated`
   (verifica `req.session.user`) y permisos de módulo.
 - **Conexión a BD** centralizada en `db.js` (`getConnection`, `sql`) con configuración
@@ -141,7 +141,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 | **Cargo Caja Resultado (Dashboard + Matriz)** | `POST /api/cargos/dashboard`, `/api/cargos/detalle`, `/api/cargos/export` | ✅ Implementado con alcance por empresa |
 | **Reportes — Saldo Proveedores** | `POST /api/reports/saldo-proveedores` (+`/export`) | ✅ Implementado |
 | **Gestión de Claves (Admin)** | `GET/PUT /api/admin/claves` | ✅ Implementado |
-| **Recetas** | `GET/POST /api/recetas`, búsqueda de productos/insumos | ✅ Implementado |
+| **Recetas** | `GET/POST /api/recetas`, búsqueda de productos/insumos | ✅ Implementado; rediseño para escritorio, tablet y celular (27/12/2026, pendiente de desplegar) |
 | **Auditoría** | `GET /api/auditoria/*` (tickets, doc-sin-detalle, corregir-carga, subida-nube) | ✅ Implementado |
 | **Cierre de Turnos (Operaciones)** | `get /api/operaciones/turnos`, `PUT /api/operaciones/turnos/:id` | ✅ Implementado |
 | **Actualizar Sistema ERP Nube (Herramientas)** | `GET /api/herramientas/actualizar-erp` | ✅ Implementado |
@@ -149,7 +149,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 | **Reportes — Estadística de Venta** | `GET /api/reports/ventas-estadistica`, `GET /api/reports/ventas-estadistica/rango`, `POST /api/reports/ventas-estadistica/export/excel`, `POST /api/reports/ventas-estadistica/export/pdf` | ✅ Implementado con alcance por empresa |
 | **Reportes — Ventas por Tipo de Mesa** | `POST /api/reports/ventas-mesas`, `/detalle`, `/horas`, `/export/excel`, `/export/pdf` | ✅ Implementado con alcance por empresa; pestaña Análisis por horas |
 | **Estados Resultados — Estado Resultados Restaurante** | `POST /api/reports/estado-resultados`, `/export/excel`, `/export/pdf` | ✅ v1 (Resumen de resultados); permiso `estados_resultados` + alcance por empresa |
-| **Auditoría — Subir a Tablas Documentos** | `GET /api/auditoria/carga-tablas/tablas`, `/plantilla`; `POST /api/auditoria/carga-tablas/analizar`, `/ejecutar?modo=probar\|subir` | ✅ Implementado (24/12/2026), con rediseño visual del mismo día; reconoce documentos ya subidos en `Caja` y `Pagos_Tickets` (25/12/2026, pendiente de desplegar); solo Administrador |
+| **Auditoría — Subir a Tablas Documentos** | `GET /api/auditoria/carga-tablas/tablas`, `/plantilla`; `POST /api/auditoria/carga-tablas/analizar`, `/ejecutar?modo=probar\|subir` | ✅ Implementado (24/12/2026), con rediseño visual del mismo día; reconoce documentos ya subidos en `Caja` y `Pagos_Tickets` (25/12/2026, desplegado); solo Administrador |
 | **Costeo de Platos — Costo VS Venta** | `POST /api/costeo/costo-venta`, `/plato`, `/export/excel`, `/export/pdf`; `POST/PUT/DELETE /api/costeo/extras(/:id)`; `PUT /api/costeo/parametros` | ✅ Implementado (23/12/2026); permiso `costeo_platos` + alcance por empresa; tablas `CP_CostosExtra` y `CP_Parametros` |
 | **Estados Resultados — Ingresos VS Egresos** | `POST /api/reports/ingresos-egresos`, `/export/excel`, `/export/pdf`; CRUD `/api/reports/ingresos-egresos/esquemas` (+ `/:id/predeterminado`) | ✅ Implementado; agrupaciones personalizables por empresa; tabla `IvE_Esquemas` creada en Azure SQL (11/12/2026) |
 
@@ -1794,7 +1794,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Verificado: suite 127/127; pantalla en Chrome sin ventana, con lecturas reales de Azure SQL y guardado simulado. No se grabó nada en la base.
 - Fuera de este cambio: Productos Almacén no muestra los `07` ni en Cocineria (filtra por `02`), así que su unidad no se puede corregir desde el
   panel. Los 156 `07` activos de tipo 3 siguen sin receta: los revisados son artículos, no platos.
-- Estado: ✅ implementado y probado en local; en `main` (`57943a0`). Falta desplegar (reiniciar el servidor) y guardar una receta con sesión real.
+- Estado: ✅ implementado y probado en local; en `main` (`57943a0`). ✅ desplegado, confirmado por el usuario el 27/12/2026; se guardó una receta real sin problemas.
 
 **27/12/2026** — Productos Almacén: Insumos e Insumo - Producto por empresa
 - Cocineria ahora ve también sus `07` de tipo 1 (823) y 2 (107); se abren, editan y dan de baja solo con acceso a Cocineria. Los `07` de tipo Producto
@@ -1812,8 +1812,29 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Archivos: `server.js`, `lib/productos.js` (nuevo), `public/js/productos.js` y `public/css/productos.css` (`?v=20261227`), `public/dashboard.html`,
   `test/productos.test.js`, `test/recetas.test.js`.
 - Verificado: suite 132/132; Chrome sin ventana con lecturas reales de Azure SQL y escrituras simuladas (claro, oscuro y ancho móvil). No se grabó nada.
-- Estado: ✅ implementado y probado en local; falta commit, despliegue (reiniciar el servidor) y un guardado con sesión real. Una pestaña abierta
+- Estado: ✅ implementado y probado en local; en `main` (`df179fc`). ✅ desplegado, confirmado por el usuario el 27/12/2026. Una pestaña abierta
   con la versión anterior recibe un aviso de recargar al guardar una edición.
+
+**27/12/2026** — Despliegue confirmado por el usuario
+- Todo lo registrado hasta aquí en este archivo está desplegado. Los estados "falta desplegar" de entradas anteriores quedan como historial.
+- Gestión de Recetas: se guardó una receta real con sesión real, sin problemas.
+- Las pruebas funcionales y revisiones con el cliente que siguen abiertas están en la sección 7.
+
+**27/12/2026** — Gestión de Recetas: rediseño para escritorio, tablet y celular
+- Solo cambia la pantalla: el servidor, la base, las reglas y los datos que se envían al guardar siguen igual.
+- Al elegir un producto en el buscador, la receta se abre directamente. Empresa, tipo y buscador se ocultan hasta pulsar "Cambiar producto".
+- Cantidad editable en cada fila (acepta coma o punto, máximo 2 decimales), quitar con "Deshacer", marcas de "Nuevo" y "Antes 0.30", y estado de cambios.
+- Guardar siempre a la vista y activo solo si hay cambios válidos. La confirmación detalla agregados, modificados y quitados, y avisa si la receta queda vacía.
+- Distribución según el ancho útil (cambia con el menú lateral): desde 900 px, lista y panel lateral fijo; de 600 a 899 px, una columna; menos de 600 px,
+  tarjetas, botones de 46 px, campos de 16 px y barra de guardar fija abajo.
+- Corrige: editar el texto tras elegir un producto o insumo conservaba el código anterior; cambiar de producto perdía los cambios sin avisar; la unidad 2
+  salía como "UND" en lugar de Kilos; una sesión vencida ahora permite reingresar sin perder la receta.
+- Si se vuelve a agregar un insumo cuya unidad cambió en Productos, se actualizan juntas la cantidad y la unidad, tras confirmarlo.
+- Archivos: `public/js/recetas.js` y `public/css/recetas.css` (nuevos, `?v=20261227`), `public/dashboard.html`, `public/script.js` (`?v=20261227b`) y
+  `public/style.css` (`?v=20261227`; el alto general usa `100dvh` para que la barra del navegador del celular no tape el pie, en todos los módulos).
+- Verificado: suite 132/132; navegador con respuestas simuladas a 360, 768, 1024 y 1440 px (Chrome) y 390 px (motor de Safari), claro y oscuro. No se grabó nada en la base.
+- Segunda etapa acordada: mostrar el costo de la receta en pantalla.
+- Estado: ✅ implementado y probado en local; falta commit, despliegue (sin pasos en la base) y revisarlo en un celular real.
 
 ---
 
@@ -1830,18 +1851,15 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
    con cobertura automatizada, y los datos/exportaciones fueron contrastados en Azure SQL.
 7. Ejecutar `sql/setup_estados_resultados.sql` en Azure SQL, volver a iniciar sesión y asignar el
    permiso `estados_resultados` a otros roles si corresponde.
-8. Hacer commit de los cambios del 07/12/2026 (tarjeta Total y Análisis por horas) y desplegarlos.
-   El despliegue requiere reiniciar el servidor por el nuevo endpoint `/api/reports/ventas-mesas/horas`;
-   el parámetro `?v=20261207` evita que los navegadores usen el `script.js`/`style.css` anterior.
+8. Tarjeta Total y Análisis por horas (07/12/2026): ✅ desplegado.
 9. Probar la pestaña "Análisis por horas" dentro del dashboard con una sesión real y revisar con el
    cliente la lectura de los indicadores (por ejemplo, Cocineria: el 50% de las mesas de la mañana ya no
    reabre desde las 15:00).
-10. Desplegar Ingresos VS Egresos reiniciando el servidor, por los endpoints nuevos y la ruta
-    `/js/ive-agrupacion.js`. La tabla `IvE_Esquemas` ya existe en Azure SQL desde el 11/12/2026.
-    Después, crear con el cliente el esquema predeterminado de cada empresa (por ejemplo, aceptando
+10. Ingresos VS Egresos: ✅ desplegado. La tabla `IvE_Esquemas` ya existe en Azure SQL desde el 11/12/2026.
+    Falta crear con el cliente el esquema predeterminado de cada empresa (por ejemplo, aceptando
     las sugerencias de CtaBancos).
 11. Confirmar en producción Estadística de Venta, Cocineria, nov 2026: EFECTIVO 83,057.88 y DEPÓSITOS
-    248,401.92, con la fila "Ventas sin documento (Notas de Venta)" (requiere reiniciar el servidor).
+    248,401.92, con la fila "Ventas sin documento (Notas de Venta)".
 12. Cuadre de noviembre 2026 (ver `updates/pendientes.md`): Mar Picante 1 y Abruzzo ya cuadran desde el
     14/12/2026. Falta revisar con el cliente las salidas de BBVA MP(4) (BAN1-002492, BAN1-002538) y el P.E de
     octubre BAN1-002539, y decidir si se ajusta `sp_abonos_banco` para que un cierre tardío de fin de mes no
@@ -1853,18 +1871,18 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
     `CP_CostosExtra` y `CP_Parametros` ya existen en Azure SQL. Asignar el permiso `costeo_platos` a otros roles
     si corresponde y pedir volver a iniciar sesión. Revisar con el cliente el costo del ARROZ X KG (041964).
 15. Subir a Tablas Documentos: ✅ en producción (24/12/2026, `0bbaaea`), confirmado por el usuario. El rediseño visual se
-    subió a `main` el 24/12/2026 (`8ca7da1`): verificar el despliegue. Solo cambia `public/`, sin pasos en la base ni
-    endpoints nuevos.
-16. Subir a Tablas Documentos, reconocimiento por documento (25/12/2026): hacer commit y desplegar reiniciando el servidor, incluidos los
-    scripts para deshacer de `sql/respaldos/` del 25/12/2026. Después, analizar con una sesión real un Excel ya subido: `Caja` y
+    subió a `main` el 24/12/2026 (`8ca7da1`) y ya está desplegado.
+16. Subir a Tablas Documentos, reconocimiento por documento (25/12/2026): ✅ desplegado. Falta analizar con una sesión real un Excel ya subido: `Caja` y
     `Pagos_Tickets` deben figurar como ya existentes. No hace falta pulsar Subir.
 17. Definir la regla por documento de `CtaCliente` para esa misma pantalla (no tiene columna de empresa).
 18. `sp_abonos_banco`: confirmar si el límite de las 15:00 causó los cierres con fecha del día anterior. Por ahora se deja como está.
 
-19. Gestión de Recetas, tipo 2 y `07` solo de Cocineria (26 y 27/12/2026): commit, desplegar reiniciando el servidor y probar el guardado con una sesión real. Revisar con el
+19. Gestión de Recetas, tipo 2 y `07` solo de Cocineria (26 y 27/12/2026): ✅ desplegado y con una receta real guardada sin problemas. Falta revisar con el
     cliente la unidad de los `07` en Gramos, Onzas o sin unidad: ya se puede corregir desde Productos Almacén.
-20. Productos Almacén, Insumos e Insumo - Producto (27/12/2026): commit, desplegar reiniciando el servidor y, con sesión real, cambiar solo el nombre
+20. Productos Almacén, Insumos e Insumo - Producto (27/12/2026): ✅ desplegado. Falta, con sesión real, cambiar solo el nombre
     de un insumo y comprobar que su costo no varía.
+21. Gestión de Recetas, rediseño (27/12/2026): commit, desplegar y revisarlo en un celular real.
+22. Gestión de Recetas, segunda etapa: mostrar el costo de la receta. Requiere cambiar el servidor y tener en cuenta los costos por corregir del ERP.
 
 ---
 
@@ -1877,7 +1895,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Productos Almacén, Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261227`, `js/productos.js` y `css/productos.css` en `20261227`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261226`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261227b`, `js/recetas.js` y `css/recetas.css` en `20261227`, `js/productos.js` y `css/productos.css` en `20261227`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261227`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

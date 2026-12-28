@@ -11,8 +11,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap">
-    <link rel="stylesheet" href="style.css?v=20261226">
+    <link rel="stylesheet" href="style.css?v=20261227">
     <link rel="stylesheet" href="css/productos.css?v=20261227">
+    <link rel="stylesheet" href="css/recetas.css?v=20261227">
     <link rel="stylesheet" href="css/costeo-platos.css?v=20261223">
     <link rel="stylesheet" href="css/carga-tablas.css?v=20261225">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -835,122 +836,104 @@
                 <i class="fas fa-spinner fa-spin"></i> <span id="cc-toast-msg">Consultando…</span>
             </div>
 
-            <!-- VISTA: GESTIÓN DE RECETAS (CORREGIDO) -->
+            <!-- VISTA: GESTIÓN DE RECETAS (js/recetas.js, css/recetas.css) -->
             <div id="view-recetas" class="view-section" style="display:none;">
                 <header>
                     <h1>Gestión de Recetas</h1>
                 </header>
 
-                <!-- 1. SELECCIÓN DEL PRODUCTO (PLATO) -->
-                <div class="card-simple"
-                    style="margin-bottom: 20px; padding: 20px; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px;">
-                    <h3 style="margin-bottom: 15px; font-size: 1rem; color: var(--text-secondary);">1. Selecciona el
-                        Producto (Plato o Insumo - Producto)</h3>
-
-                    <div style="display: flex; flex-wrap: wrap; gap: 15px; align-items: center;">
-
-                        <!-- A. Filtro Empresa -->
-                        <div style="width: 200px;">
-                            <select id="rec-filter-empresa" onchange="limpiarBusquedaReceta()" style="width: 100%;">
-                                <option value="02" selected>Cocineria</option>
-                                <option value="04">Mar Picante</option>
-                                <option value="06">Abruzzo</option>
-                            </select>
-                        </div>
-
-                        <!-- Tipo de producto -->
-                        <div style="width: 200px;">
-                            <select id="rec-filter-tipo" onchange="limpiarBusquedaReceta()" aria-label="Tipo de producto"
-                                style="width: 100%;">
-                                <option value="" selected>Todos los tipos</option>
-                                <option value="3">Producto (Plato)</option>
-                                <option value="2">Insumo - Producto</option>
-                            </select>
-                        </div>
-
-                        <!-- B. Buscador -->
-                        <div style="flex: 1; min-width: 220px; position: relative;">
-                            <input type="text" id="rec-prod-search" placeholder="Buscar por nombre o código..."
-                                onkeyup="buscarProdReceta(this.value)" autocomplete="off" style="width: 100%;">
-                            <input type="hidden" id="rec-prod-id">
-                            <!-- Lista desplegable de sugerencias -->
-                            <div id="rec-prod-suggestions" class="suggestions-box"></div>
-                        </div>
-
-                        <!-- C. Botón -->
-                        <button class="btn-save" style="background: var(--accent); min-width: 130px;"
-                            onclick="cargarRecetaActual()" id="btn-cargar-receta" disabled>
-                            <i class="fas fa-check"></i> Seleccionar
-                        </button>
+                <!-- Elegir producto -->
+                <section id="rec-buscar" class="rec-panel" aria-label="Elegir producto">
+                    <div>
+                        <label for="rec-filter-empresa">Empresa</label>
+                        <select id="rec-filter-empresa">
+                            <option value="02" selected>Cocineria</option>
+                            <option value="04">Mar Picante</option>
+                            <option value="06">Abruzzo</option>
+                        </select>
                     </div>
-
-                    <div id="rec-prod-selected-name"
-                        style="margin-top: 10px; font-weight: bold; color: var(--accent); display: none;"></div>
+                    <div>
+                        <label for="rec-filter-tipo">Tipo</label>
+                        <select id="rec-filter-tipo">
+                            <option value="" selected>Todos los tipos</option>
+                            <option value="3">Producto (Plato)</option>
+                            <option value="2">Insumo - Producto</option>
+                        </select>
+                    </div>
+                    <div class="rec-combo">
+                        <label for="rec-prod-search">Producto</label>
+                        <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                        <input type="text" id="rec-prod-search" placeholder="Buscar por nombre o código" autocomplete="off" enterkeyhint="search"
+                            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="rec-prod-lista">
+                        <ul id="rec-prod-lista" class="rec-opciones" role="listbox" aria-label="Productos encontrados" hidden></ul>
+                    </div>
+                </section>
+                <p id="rec-error-carga" role="alert" hidden></p>
+                <div id="rec-inicio" class="rec-espera">
+                    <i class="fas fa-utensils" aria-hidden="true"></i>
+                    <strong>Busque un producto para ver su receta</strong>
+                    Escriba al menos 2 letras del nombre o parte del código.
+                </div>
+                <div id="rec-cargando" class="rec-espera" role="status" hidden>
+                    <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>Abriendo la receta…
                 </div>
 
-                <!-- 2. AGREGAR INSUMOS (OCULTO HASTA SELECCIONAR PROD) -->
-                <div id="receta-workspace" style="display: none;">
-
-                    <!-- Barra de Agregar Insumo -->
-                    <div class="filters-container"
-                        style="align-items: flex-end; gap: 10px; background: var(--card-bg); padding: 15px; border: 1px solid var(--border-color); border-radius: 8px;">
-
-                        <div style="flex: 2; position: relative; min-width: 250px;">
-                            <label style="font-size: 0.8rem; font-weight: bold; color: var(--text-secondary);">Buscar
-                                Insumo / Insumo - Producto</label>
-                            <input type="text" id="rec-ins-search" placeholder="Escribe para buscar insumo..."
-                                onkeyup="buscarInsumoReceta(this.value)" autocomplete="off" style="width: 100%;">
-                            <input type="hidden" id="rec-ins-id">
-                            <input type="hidden" id="rec-ins-unimed-id">
-                            <input type="hidden" id="rec-ins-tipo">
-                            <input type="hidden" id="rec-ins-tipo-nombre">
-                            <div id="rec-ins-suggestions" class="suggestions-box"></div>
+                <!-- Receta abierta -->
+                <div id="rec-editor" hidden>
+                    <section id="rec-cabecera" class="rec-panel" aria-labelledby="rec-nombre">
+                        <div class="rec-titulo">
+                            <h2 id="rec-nombre" tabindex="-1"></h2>
+                            <div id="rec-datos"></div>
                         </div>
+                        <span id="rec-estado"></span>
+                        <button type="button" id="rec-cambiar" class="rec-neutro">Cambiar producto</button>
+                    </section>
+                    <p id="rec-aviso" hidden><i class="fas fa-circle-info" aria-hidden="true"></i><span id="rec-aviso-texto"></span></p>
 
-                        <div style="flex: 1; min-width: 100px;">
-                            <label
-                                style="font-size: 0.8rem; font-weight: bold; color: var(--text-secondary);">Unidad</label>
-                            <input type="text" id="rec-ins-unimed-name" readonly
-                                style="background: var(--input-readonly-bg); font-size: 0.9rem; font-weight: bold; width: 100%;">
+                    <div id="rec-cuerpo">
+                        <div id="rec-lado">
+                            <form id="rec-agregar" class="rec-panel" novalidate>
+                                <h3>Agregar insumo</h3>
+                                <div class="rec-combo">
+                                    <label for="rec-ins-search">Insumo o Insumo - Producto</label>
+                                    <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                                    <input type="text" id="rec-ins-search" placeholder="Buscar por nombre o código" autocomplete="off"
+                                        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="rec-ins-lista" aria-describedby="rec-ins-error">
+                                    <ul id="rec-ins-lista" class="rec-opciones" role="listbox" aria-label="Insumos encontrados" hidden></ul>
+                                </div>
+                                <div>
+                                    <label for="rec-ins-cant">Cantidad</label>
+                                    <div class="rec-cant">
+                                        <input type="text" id="rec-ins-cant" inputmode="decimal" enterkeyhint="done" placeholder="0.00" autocomplete="off" aria-describedby="rec-ins-unidad rec-ins-error">
+                                        <span id="rec-ins-unidad">Unidad</span>
+                                    </div>
+                                </div>
+                                <button type="submit" class="rec-primario">Agregar</button>
+                                <p id="rec-ins-error" role="alert"></p>
+                            </form>
                         </div>
-
-                        <div style="flex: 1; min-width: 100px;">
-                            <label
-                                style="font-size: 0.8rem; font-weight: bold; color: var(--text-secondary);">Cantidad</label>
-                            <input type="number" id="rec-ins-cant" step="0.01" placeholder="0.00" style="width: 100%;">
+                        <section id="rec-insumos" class="rec-panel" aria-labelledby="rec-insumos-titulo">
+                            <div class="rec-lista-titulo"><h3 id="rec-insumos-titulo">Insumos de la receta</h3><span id="rec-total"></span></div>
+                            <div id="rec-lista-cab" aria-hidden="true"><span>Insumo</span><span>Cantidad</span><span></span></div>
+                            <ul id="rec-lista"></ul>
+                            <div id="rec-vacia" hidden>Esta receta no tiene insumos. Agregue el primero.</div>
+                        </section>
+                        <div id="rec-pie" class="rec-panel">
+                            <div id="rec-mensaje" class="rec-mensaje" role="status"></div>
+                            <span id="rec-resumen"></span>
+                            <button type="button" id="rec-guardar" class="rec-primario" disabled>Guardar receta</button>
                         </div>
-
-                        <button class="btn-save" onclick="agregarInsumoALista()" style="height: 42px;"><i
-                                class="fas fa-plus"></i> Agregar</button>
                     </div>
-
-                    <!-- Tabla de Ingredientes -->
-                    <div class="table-container" style="margin-top: 15px;">
-                        <table id="tabla-receta-detalle">
-                            <thead>
-                                <tr>
-                                    <th style="width: 15%;">Código</th>
-                                    <th>Insumo</th>
-                                    <th style="width: 15%;">Unidad</th>
-                                    <th style="width: 15%;">Cantidad</th>
-                                    <th style="width: 10%;">Acción</th>
-                                </tr>
-                            </thead>
-                            <tbody></tbody>
-                        </table>
-                        <div id="receta-empty-msg"
-                            style="padding: 20px; text-align: center; color: var(--text-secondary);">No hay insumos
-                            agregados.</div>
-                    </div>
-
-                    <div style="margin-top: 20px; text-align: right;">
-                        <button class="btn-save" onclick="guardarRecetaDB()"
-                            style="padding: 12px 30px; font-size: 1rem;">
-                            <i class="fas fa-save"></i> GUARDAR RECETA COMPLETA
-                        </button>
-                    </div>
-
                 </div>
+
+                <dialog id="rec-dialogo" aria-labelledby="rec-dialogo-titulo">
+                    <h2 id="rec-dialogo-titulo"></h2>
+                    <div id="rec-dialogo-cuerpo"></div>
+                    <div class="rec-dialogo-pie">
+                        <button type="button" id="rec-dialogo-no"></button>
+                        <button type="button" id="rec-dialogo-si"></button>
+                    </div>
+                </dialog>
             </div>
             <!-- VISTA: TICKETS NO PAGADOS -->
             <div id="view-tickets-no-pagados" class="view-section" style="display:none;">
@@ -2024,7 +2007,8 @@
 
     <script src="js/ive-agrupacion.js?v=20261211"></script>
     <script src="js/productos.js?v=20261227"></script>
-    <script src="script.js?v=20261227"></script>
+    <script src="script.js?v=20261227b"></script>
+    <script src="js/recetas.js?v=20261227"></script>
     <script src="js/costeo-platos.js?v=20261223"></script>
     <script src="js/carga-tablas.js?v=20261225"></script>
 </body>

@@ -476,6 +476,7 @@ button {
 .main-layout {
     display: flex;
     height: 100vh;
+    height: 100dvh; /* en celular descuenta la barra del navegador */
     overflow: hidden;
     position: relative;
 }
@@ -1971,37 +1972,6 @@ form label {
     margin: 0;
 }
 
-/* --- ESTILOS MÓDULO RECETAS --- */
-
-/* Caja de sugerencias (Autocompletado) */
-.suggestions-box {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    width: 100%;
-    background: var(--card-bg);
-    border: 1px solid var(--border-color);
-    border-top: none;
-    border-radius: 0 0 6px 6px;
-    max-height: 200px;
-    overflow-y: auto;
-    z-index: 100;
-    box-shadow: var(--shadow);
-    display: none;
-}
-
-.suggestion-item {
-    padding: 10px;
-    cursor: pointer;
-    border-bottom: 1px solid var(--border-color);
-    font-size: 0.9rem;
-}
-
-.suggestion-item:hover {
-    background: var(--bg-color);
-    color: var(--accent);
-}
-
 .card-simple {
     background: var(--card-bg);
     border: 1px solid var(--border-color);
@@ -2615,17 +2585,6 @@ form label {
         flex-wrap: wrap;
         gap: 5px;
         justify-content: center;
-    }
-
-    /* Recetas */
-    .receta-items-list {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .receta-item {
-        min-width: 180px;
-        flex: 1 1 180px;
     }
 }
 
