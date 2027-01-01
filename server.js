@@ -19,6 +19,8 @@ const { parseOffsetCliente, metadatosTimezone, etiquetaUtc } = require('./lib/ti
 const { crearLimitador } = require('./lib/rate-limiter');
 const { MssqlSessionStore } = require('./lib/mssql-session-store');
 const cargaTablas = require('./lib/carga-tablas');
+const descargaTablas = require('./lib/descarga-tablas');
+const { randomUUID } = require('crypto');
 const { insumoQueFormaCiclo } = require('./lib/recetas');
 const { PREFIJO_07, empresaDePrefijo, esInsumo, rechazoCambioTipo } = require('./lib/productos');
 
@@ -3942,6 +3944,162 @@ app.post('/api/auditoria/carga-tablas/ejecutar', isAuthenticated, ctSoloAdmin, c
     } catch (e) { ctError(res, e, 'Error en carga de tablas:'); } finally {
         await pool?.close().catch(() => {});
         ctOcupado = false;
+    }
+});
+
+// ==========================================
+//  AUDITORÍA › DESCARGA DE TABLAS SISTEMA (solo Administrador)
+//  Ver lib/descarga-tablas.js. Requiere sql/setup_descarga_tablas.sql (registro de descargas).
+//  Flujo: preparar (valida, cuenta y da un id) → archivo/:id (una sola vez) → la pantalla consulta estado/:id.
+// ==========================================
+const DT_SIN_AVANCE_MS = 120000;
+const DT_VIGENCIA_MS = 600000;
+const dtTrabajos = new Map();
+const dtEnCurso = () => [...dtTrabajos.values()].some(t => t.estado === 'descargando');
+
+// Conexión propia: las descargas grandes no ocupan las conexiones de la app ni su límite de 15 s.
+function dtConexion() {
+    return new sql.ConnectionPool({
+        user: process.env.DB_USER, password: process.env.DB_PASS, server: process.env.DB_SERVER, database: process.env.DB_NAME,
+        requestTimeout: 0, pool: { max: 2, min: 0 }, options: { encrypt: true, trustServerCertificate: false }
+    }).connect();
+}
+
+function dtError(res, e, contexto) {
+    if (!e.status) console.error(contexto, e);
+    res.status(e.status || 500).json({ message: e.status ? e.message : 'No se pudo completar la operación.' });
+}
+
+const dtUsuario = req => String(usuarioActual(req).usuario || usuarioActual(req).nombre).slice(0, 100);
+function dtTrabajo(req, res) {
+    const t = dtTrabajos.get(req.params.id);
+    if (t && t.usuario === dtUsuario(req)) return t;
+    res.status(404).json({ message: 'La descarga ya no está disponible. Vuelve a pedirla.' });
+    return null;
+}
+
+app.get('/api/auditoria/descarga-tablas/tablas', isAuthenticated, ctSoloAdmin, async (req, res) => {
+    try {
+        const catalogo = await descargaTablas.leerCatalogo(await getConnection());
+        res.json({
+            maxExcel: descargaTablas.MAX_EXCEL,
+            tablas: [...catalogo.values()].map(t => ({ nombre: t.nombre, filas: t.filas, kb: t.kb, columnas: t.columnas.length }))
+        });
+    } catch (e) { dtError(res, e, 'Error listando tablas:'); }
+});
+
+app.get('/api/auditoria/descarga-tablas/detalle', isAuthenticated, ctSoloAdmin, async (req, res) => {
+    try {
+        const pool = await getConnection();
+        const tabla = descargaTablas.buscarTabla(await descargaTablas.leerCatalogo(pool), req.query.tabla);
+        res.json({
+            nombre: tabla.nombre, filas: tabla.filas, kb: tabla.kb, avisos: descargaTablas.avisosDe(tabla),
+            columnas: tabla.columnas.map(c => ({ nombre: c.nombre, tipo: descargaTablas.etiquetaTipo(c), fecha: descargaTablas.esFecha(c) })),
+            previa: await descargaTablas.vistaPrevia(pool, tabla)
+        });
+    } catch (e) { dtError(res, e, 'Error leyendo tabla:'); }
+});
+
+app.post('/api/auditoria/descarga-tablas/preparar', isAuthenticated, ctSoloAdmin, async (req, res) => {
+    let pool = null;
+    try {
+        for (const [id, t] of dtTrabajos) if (t.estado !== 'descargando' && Date.now() - t.creado > DT_VIGENCIA_MS) dtTrabajos.delete(id);
+        if (dtEnCurso()) throw descargaTablas.errorDescarga(409, 'Hay otra descarga en curso. Espera a que termine.');
+        pool = await dtConexion();
+        const pedido = descargaTablas.validarPedido(req.body, await descargaTablas.leerCatalogo(pool));
+        const total = await descargaTablas.contarFilas(pool, sql, pedido);
+        if (pedido.formato === 'xlsx' && total > descargaTablas.MAX_EXCEL) {
+            throw descargaTablas.errorDescarga(422, `Son ${total.toLocaleString('es-PE')} filas y en Excel se permiten hasta ${descargaTablas.MAX_EXCEL.toLocaleString('es-PE')}. Descárgala en CSV o acota las fechas.`);
+        }
+        const id = randomUUID();
+        dtTrabajos.set(id, { id, usuario: dtUsuario(req), pedido, total, filas: 0, estado: 'listo', creado: Date.now() });
+        res.json({ id, total });
+    } catch (e) { dtError(res, e, 'Error preparando descarga:'); } finally { await pool?.close().catch(() => {}); }
+});
+
+app.get('/api/auditoria/descarga-tablas/estado/:id', isAuthenticated, ctSoloAdmin, (req, res) => {
+    const t = dtTrabajo(req, res);
+    if (t) res.json({ estado: t.estado, filas: t.filas, total: t.total, mensaje: t.mensaje || null });
+});
+
+app.post('/api/auditoria/descarga-tablas/cancelar/:id', isAuthenticated, ctSoloAdmin, (req, res) => {
+    const t = dtTrabajo(req, res);
+    if (!t) return;
+    if (t.estado === 'listo') t.estado = 'cancelada';
+    t.cancelar?.();
+    res.json({ message: 'Descarga cancelada' });
+});
+
+app.get('/api/auditoria/descarga-tablas/archivo/:id', isAuthenticated, ctSoloAdmin, async (req, res) => {
+    const t = dtTrabajo(req, res);
+    if (!t) return;
+    if (t.estado !== 'listo') return res.status(409).json({ message: 'Esta descarga ya se usó. Vuelve a pedirla.' });
+    if (dtEnCurso()) {
+        t.estado = 'error'; t.mensaje = 'Hay otra descarga en curso. Espera a que termine.';
+        return res.status(409).json({ message: t.mensaje });
+    }
+    const { pedido } = t;
+    let pool = null, lectura = null, registro = null, vigia = null, avance = Date.now();
+    t.estado = 'descargando';
+    // Cortar la respuesta detiene el resto: el navegador la marca como fallida y nunca queda un archivo a medias.
+    t.cancelar = mensaje => { t.cortada = true; t.mensaje = mensaje || null; res.destroy(); };
+    res.on('close', () => { if (!res.writableFinished) { t.cortada = true; lectura?.cancel(); } });
+    try {
+        pool = await dtConexion();
+        registro = (await pool.request()
+            .input('u', sql.NVarChar(100), t.usuario).input('t', sql.NVarChar(128), pedido.tabla.nombre).input('f', sql.VarChar(4), pedido.formato)
+            .input('d', sql.NVarChar(sql.MAX), JSON.stringify({
+                columnas: pedido.columnas.length === pedido.tabla.columnas.length ? 'todas' : pedido.columnas.map(c => c.nombre),
+                fecha: pedido.fecha, desde: pedido.desde, hasta: pedido.hasta, separador: pedido.formato === 'csv' ? pedido.separador : undefined
+            }))
+            .query('INSERT INTO dbo.DT_Descargas (Usuario, Tabla, Formato, Detalle) OUTPUT inserted.Id VALUES (@u, @t, @f, @d)')).recordset[0].Id;
+        if (t.cortada) throw new Error('Descarga cancelada');
+
+        lectura = descargaTablas.parametros(pool.request(), pedido, sql);
+        lectura.arrayRowMode = true;
+        const filas = lectura.toReadableStream({ highWaterMark: 1000 });
+        filas.on('error', () => {}); // el error se atiende en la escritura
+        const alAvanzar = n => { t.filas = n; avance = Date.now(); };
+        vigia = setInterval(() => {
+            if (Date.now() - avance > DT_SIN_AVANCE_MS) t.cancelar('La descarga se detuvo por falta de avance. Vuelve a intentarlo.');
+        }, 10000);
+        lectura.query(descargaTablas.consulta(pedido)).catch(() => {});
+
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Disposition', `attachment; filename="${descargaTablas.nombreArchivo(pedido)}"`);
+        if (pedido.formato === 'xlsx') {
+            res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            await descargaTablas.escribirXlsx(filas, pedido, res, alAvanzar);
+        } else {
+            const gzip = Boolean(req.acceptsEncodings('gzip'));
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Vary', 'Accept-Encoding');
+            if (gzip) res.setHeader('Content-Encoding', 'gzip');
+            await descargaTablas.escribirCsv(filas, pedido, res, alAvanzar, gzip);
+        }
+        t.estado = 'completa';
+    } catch (e) {
+        t.estado = t.cortada ? 'cancelada' : 'error';
+        if (!t.cortada) {
+            const sinTabla = e.number === 208 && /DT_Descargas/i.test(e.message);
+            console.error('Error descargando tabla:', e);
+            t.mensaje = sinTabla ? 'Falta la tabla DT_Descargas: ejecuta sql/setup_descarga_tablas.sql.' : 'La descarga falló y el archivo quedó incompleto. Vuelve a intentarlo.';
+        }
+        lectura?.cancel();
+        if (res.headersSent) res.destroy();
+        else if (!res.destroyed) {
+            ['Content-Disposition', 'Content-Encoding'].forEach(h => res.removeHeader(h));
+            res.status(503).json({ message: t.mensaje || 'Descarga cancelada' });
+        }
+    } finally {
+        clearInterval(vigia);
+        t.cancelar = null;
+        if (registro) {
+            await pool.request().input('id', sql.Int, registro).input('n', sql.Int, t.filas).input('e', sql.VarChar(12), t.estado)
+                .query('UPDATE dbo.DT_Descargas SET Fin = SYSUTCDATETIME(), Filas = @n, Estado = @e WHERE Id = @id')
+                .catch(e => console.error('Error cerrando registro de descarga:', e));
+        }
+        pool?.close().catch(() => {});
     }
 });
 

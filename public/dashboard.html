@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="css/recetas.css?v=20261227">
     <link rel="stylesheet" href="css/costeo-platos.css?v=20261223">
     <link rel="stylesheet" href="css/carga-tablas.css?v=20261225">
+    <link rel="stylesheet" href="css/descarga-tablas.css?v=20261231">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
@@ -154,6 +155,9 @@
                         </li>
                         <li onclick="showView('carga-tablas')" title="Subir a Tablas Documentos" data-admin-only>
                             <i class="fas fa-table"></i> <span>Subir a Tablas Documentos</span>
+                        </li>
+                        <li onclick="showView('descarga-tablas')" title="Descarga de Tablas Sistema" data-admin-only>
+                            <i class="fas fa-file-arrow-down"></i> <span>Descarga de Tablas Sistema</span>
                         </li>
                     </ul>
                         </li>
@@ -1072,6 +1076,80 @@
                 <!-- Tarjetas semáforo por documento -->
                 <div id="sub-tarjetas" class="kpi-grid"
                     style="display: none; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;"></div>
+            </div>
+
+            <!-- VISTA: DESCARGA DE TABLAS SISTEMA (solo Administrador) -->
+            <div id="view-descarga-tablas" class="view-section er-view ct-view dt-view" style="display:none;">
+                <header>
+                    <h1>Auditoría: Descarga de Tablas Sistema</h1>
+                </header>
+
+                <section class="er-hero" aria-labelledby="dt-hero-title">
+                    <div class="er-hero-icon" aria-hidden="true"><i class="fas fa-file-arrow-down"></i></div>
+                    <div class="er-hero-text">
+                        <h2 id="dt-hero-title">De la base a tu equipo</h2>
+                        <p class="er-hero-company">Elige una tabla y descárgala en Excel o CSV</p>
+                        <p class="er-hero-meta"><span><i class="fas fa-eye" aria-hidden="true"></i> Solo lectura</span><span class="er-hero-sep" aria-hidden="true">|</span><span><i class="fas fa-file-excel" aria-hidden="true"></i> Excel hasta <strong id="dt-max">500,000</strong> filas; CSV sin límite</span></p>
+                    </div>
+                </section>
+
+                <div id="dt-mensaje" class="ct-mensaje" role="status" hidden></div>
+                <div id="dt-progreso" class="ct-panel dt-progreso" hidden>
+                    <div class="dt-progreso-cab"><strong id="dt-progreso-titulo"></strong><button class="ct-btn" id="dt-cancelar" type="button"><i class="fas fa-xmark" aria-hidden="true"></i> Cancelar</button></div>
+                    <progress id="dt-barra" max="100" aria-labelledby="dt-progreso-titulo"></progress>
+                    <small id="dt-progreso-detalle"></small>
+                </div>
+
+                <div class="dt-cuerpo">
+                    <section class="ct-panel dt-lista-panel" aria-labelledby="dt-titulo-lista">
+                        <h2 id="dt-titulo-lista">1. Elige la tabla</h2>
+                        <input type="search" id="dt-buscar" placeholder="Buscar tabla" aria-label="Buscar tabla" autocomplete="off">
+                        <label class="ct-usar dt-vacias"><input type="checkbox" id="dt-vacias"> Mostrar tablas vacías</label>
+                        <p class="dt-conteo" id="dt-conteo" aria-live="polite"></p>
+                        <div class="dt-lista" id="dt-lista"></div>
+                    </section>
+
+                    <section class="ct-panel dt-detalle" aria-labelledby="dt-titulo-detalle">
+                        <div id="dt-vacio" class="dt-vacio"><i class="fas fa-table" aria-hidden="true"></i><p>Elige una tabla para ver sus datos.</p></div>
+                        <div id="dt-contenido" hidden>
+                            <h2 id="dt-titulo-detalle" tabindex="-1"></h2>
+                            <p id="dt-resumen"></p>
+                            <div id="dt-avisos"></div>
+
+                            <fieldset class="dt-bloque" id="dt-filtro">
+                                <legend>2. Filtra por fecha (opcional)</legend>
+                                <div class="dt-campos">
+                                    <label>Columna<select id="dt-fecha"></select></label>
+                                    <label>Desde<input type="date" id="dt-desde"></label>
+                                    <label>Hasta<input type="date" id="dt-hasta"></label>
+                                </div>
+                            </fieldset>
+
+                            <details class="dt-bloque">
+                                <summary>Columnas: <span id="dt-columnas-resumen"></span></summary>
+                                <div class="ct-fila dt-columnas-acciones"><button class="ct-btn" id="dt-todas" type="button">Marcar todas</button><button class="ct-btn" id="dt-ninguna" type="button">Quitar todas</button></div>
+                                <div id="dt-columnas" class="dt-columnas"></div>
+                            </details>
+
+                            <div class="dt-bloque">
+                                <h3>Primeras filas</h3>
+                                <div class="ct-tabla dt-previa" id="dt-previa" tabindex="0" role="region" aria-label="Primeras filas de la tabla"></div>
+                            </div>
+
+                            <div class="dt-descargar">
+                                <button class="ct-btn ct-btn-subir" id="dt-excel" type="button"><i class="fas fa-file-excel" aria-hidden="true"></i> Descargar Excel</button>
+                                <button class="ct-btn ct-btn-principal" id="dt-csv" type="button"><i class="fas fa-file-csv" aria-hidden="true"></i> Descargar CSV</button>
+                                <label class="dt-separador">Separador del CSV<select id="dt-separador">
+                                    <option value="coma" selected>Coma ( , )</option>
+                                    <option value="puntoycoma">Punto y coma ( ; )</option>
+                                    <option value="tab">Tabulación</option>
+                                </select></label>
+                            </div>
+                            <p class="ct-nota" id="dt-nota"></p>
+                        </div>
+                    </section>
+                </div>
+                <iframe id="dt-marco" name="dt-marco" title="Descarga" hidden></iframe>
             </div>
 
             <!-- VISTA: SUBIR A TABLAS DOCUMENTOS (solo Administrador) -->
@@ -2007,10 +2085,11 @@
 
     <script src="js/ive-agrupacion.js?v=20261211"></script>
     <script src="js/productos.js?v=20261227"></script>
-    <script src="script.js?v=20261227b"></script>
+    <script src="script.js?v=20261231"></script>
     <script src="js/recetas.js?v=20261227"></script>
     <script src="js/costeo-platos.js?v=20261223"></script>
     <script src="js/carga-tablas.js?v=20261225"></script>
+    <script src="js/descarga-tablas.js?v=20261231"></script>
 </body>
 
 </html>

@@ -207,3 +207,14 @@ solo marca estos casos.
 - [ ] Revisar con el cliente los platos marcados como "Pérdida" o con aviso de unidad y corregir sus recetas
   en Gestión Recetas.
 
+---
+
+## 31/12/2026 — Costo VS Venta: aplicar la tasa de IGV según la fecha de la venta
+
+Contexto: `Valores.Igvv` pasó de 10.5 a 15 el 31/12/2026 a las 19:44 (`sql/cambio_igvv_15_precios.sql`), para vender con la
+nueva tasa desde el 01/01/2027. Los precios finales de carta no cambian.
+
+- **Costo VS Venta (sedimApp)** usa el `Igvv` actual para todo el historial. Desde el cambio, las ventas netas de 2026
+  salen 3.9 % más bajas (se dividen entre 1.15 en lugar de 1.105), y con ellas el margen y el food cost.
+- [ ] Aplicar la tasa según la fecha de la venta: 10.5 % hasta el 31/12/2026 y 15 % desde el 01/01/2027. Incluye la
+  tendencia mensual y los períodos que cruzan ambos años (`lib/costeo-platos-report.js` y `cpCargarDatos` en `server.js`).

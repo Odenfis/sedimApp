@@ -395,6 +395,8 @@ function showView(viewName) {
         if (viewName === 'costeo-costo-venta' && typeof cpInicializar === 'function') cpInicializar();
 
         if (viewName === 'carga-tablas' && typeof ctInicializar === 'function') ctInicializar();
+
+        if (viewName === 'descarga-tablas' && typeof dtInicializar === 'function') dtInicializar();
     }
 
     // 4. Activar visualmente el ítem

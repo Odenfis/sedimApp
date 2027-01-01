@@ -141,7 +141,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 | **Cargo Caja Resultado (Dashboard + Matriz)** | `POST /api/cargos/dashboard`, `/api/cargos/detalle`, `/api/cargos/export` | ✅ Implementado con alcance por empresa |
 | **Reportes — Saldo Proveedores** | `POST /api/reports/saldo-proveedores` (+`/export`) | ✅ Implementado |
 | **Gestión de Claves (Admin)** | `GET/PUT /api/admin/claves` | ✅ Implementado |
-| **Recetas** | `GET/POST /api/recetas`, búsqueda de productos/insumos | ✅ Implementado; rediseño para escritorio, tablet y celular (27/12/2026, pendiente de desplegar) |
+| **Recetas** | `GET/POST /api/recetas`, búsqueda de productos/insumos | ✅ Implementado; rediseño para escritorio, tablet y celular (27/12/2026, desplegado) |
 | **Auditoría** | `GET /api/auditoria/*` (tickets, doc-sin-detalle, corregir-carga, subida-nube) | ✅ Implementado |
 | **Cierre de Turnos (Operaciones)** | `get /api/operaciones/turnos`, `PUT /api/operaciones/turnos/:id` | ✅ Implementado |
 | **Actualizar Sistema ERP Nube (Herramientas)** | `GET /api/herramientas/actualizar-erp` | ✅ Implementado |
@@ -1834,7 +1834,29 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   `public/style.css` (`?v=20261227`; el alto general usa `100dvh` para que la barra del navegador del celular no tape el pie, en todos los módulos).
 - Verificado: suite 132/132; navegador con respuestas simuladas a 360, 768, 1024 y 1440 px (Chrome) y 390 px (motor de Safari), claro y oscuro. No se grabó nada en la base.
 - Segunda etapa acordada: mostrar el costo de la receta en pantalla.
-- Estado: ✅ implementado y probado en local; falta commit, despliegue (sin pasos en la base) y revisarlo en un celular real.
+- Estado: ✅ implementado y probado en local; en `main` (`8dcd14f`). ✅ desplegado sin problemas, confirmado por el usuario el 27/12/2026.
+
+**31/12/2026** — Auditoría › Descarga de Tablas Sistema (nuevo, solo Administrador)
+- Descarga cualquier tabla de `dbo` en .xlsx o .csv: buscador, vista previa de 20 filas, columnas elegibles y filtro por fecha. CSV separado por coma, con
+  opción de punto y coma o tabulación.
+- Lectura y envío por partes: la tabla no se carga completa en memoria y, si quien descarga va lento, la lectura en Azure espera. Una descarga a la vez, con
+  conexión propia, avance y cancelación. Se corta sola tras 2 minutos sin avance. Excel hasta 500,000 filas; CSV sin límite.
+- Si se corta a la mitad, el navegador la marca como fallida. No se incluyen `Sesiones_Web`, las columnas de contraseña ni las claves `Autoriza…` de `Valores`.
+- `archiver` 4.0.2 pasa a dependencia directa (ya la instalaba `exceljs`). Sus partes se envían siempre como flujo: con textos o buffers el .xlsx sale dañado.
+- Registro en `DT_Descargas` (usuario, tabla, filtros, filas y estado). Sin esa tabla no se permite descargar.
+- Archivos: `lib/descarga-tablas.js`, `public/js/descarga-tablas.js`, `public/css/descarga-tablas.css` (`?v=20261231`), `sql/setup_descarga_tablas.sql`,
+  `test/descarga-tablas.test.js`, `server.js`, `public/dashboard.html`, `public/script.js` (`?v=20261231`), `package.json`.
+- Verificado: suite 140/140; Chrome con lecturas reales de Azure SQL y registro simulado (`Productos`, `CtaBanco` y `t_MovProductos`, 104,485 filas), cancelación,
+  cierre del navegador y acceso de un operador (403).
+- Medido el 31/12/2026 con los turnos cerrados, servidor local: `Doccab` completa en Excel (370,351 filas, 36.5 MB) en 7.6 s; `Transacciones` en CSV, unas 73,000
+  filas por segundo (cortada a los 40 s). Memoria máxima 266 MB; la app siguió respondiendo en menos de 10 ms.
+- Estado: ✅ implementado y probado en local; `DT_Descargas` creada en Azure por el usuario / ⏳ falta desplegar.
+
+**31/12/2026** — IGV de ventas al 15 % (`Valores.Igvv`) sin cambiar los precios de carta
+- El usuario ejecutó `sql/cambio_igvv_15_precios.sql` en Azure a las 19:44 (hora de Lima), con los turnos cerrados. `Igv` sigue en 18.
+- Verificado con lecturas: 11,791 `PventaMa`, 11,701 `PventaMi` y 43,495 tarifas `PreTema` afectas, ningún precio final distinto. No afectos sin cambios.
+- Respaldo: `Productos_antes_igv15` y `Precios_antes_igv15` (no borrar).
+- Estado: ✅ en Azure / ⏳ confirmar en cada POS, tras la primera descarga, que su `Igvv` local sea 15.
 
 ---
 
@@ -1881,7 +1903,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
     cliente la unidad de los `07` en Gramos, Onzas o sin unidad: ya se puede corregir desde Productos Almacén.
 20. Productos Almacén, Insumos e Insumo - Producto (27/12/2026): ✅ desplegado. Falta, con sesión real, cambiar solo el nombre
     de un insumo y comprobar que su costo no varía.
-21. Gestión de Recetas, rediseño (27/12/2026): commit, desplegar y revisarlo en un celular real.
+21. Gestión de Recetas, rediseño (27/12/2026): ✅ desplegado sin problemas (`8dcd14f`). Queda confirmar la vista en un celular real.
 22. Gestión de Recetas, segunda etapa: mostrar el costo de la receta. Requiere cambiar el servidor y tener en cuenta los costos por corregir del ERP.
 
 ---
