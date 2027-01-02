@@ -218,6 +218,6 @@ nueva tasa desde el 01/01/2027. Los precios finales de carta no cambian.
   salen 3.9 % más bajas (se dividen entre 1.15 en lugar de 1.105), y con ellas el margen y el food cost.
 - [x] Aplicar la tasa según la fecha de la venta: 10.5 % hasta el 31/12/2026 y 15 % desde el 01/01/2027. Incluye la
   tendencia mensual y los períodos que cruzan ambos años (`lib/costeo-platos-report.js` y `cpCargarDatos` en `server.js`).
-  **02/01/2027:** implementado y en `main`; falta confirmar el despliegue. Detalle en `progress.md`.
+  **02/01/2027:** implementado y desplegado (`f3046ef`), confirmado por el usuario. Detalle en `progress.md`.
 - [x] **Tramo del 10 %** (aprobado por el usuario el 02/01/2027): las ventas hasta el 15/02/2026 usan 10 %, como se emitieron los
   comprobantes. El 10/02/2026 salió a 10.5 % de forma aislada (del 11 al 15/02 volvió a 10 %); ese día se calcula con 10 %.

@@ -1850,7 +1850,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   cierre del navegador y acceso de un operador (403).
 - Medido el 31/12/2026 con los turnos cerrados, servidor local: `Doccab` completa en Excel (370,351 filas, 36.5 MB) en 7.6 s; `Transacciones` en CSV, unas 73,000
   filas por segundo (cortada a los 40 s). Memoria máxima 266 MB; la app siguió respondiendo en menos de 10 ms.
-- Estado: ✅ implementado y probado en local; `DT_Descargas` creada en Azure por el usuario / ⏳ falta desplegar.
+- Estado: ✅ implementado y probado en local; `DT_Descargas` creada en Azure por el usuario. ✅ desplegado el 02/01/2027 junto con `f3046ef` (ya estaba en `main`, `5267702`).
 
 **31/12/2026** — IGV de ventas al 15 % (`Valores.Igvv`) sin cambiar los precios de carta
 - El usuario ejecutó `sql/cambio_igvv_15_precios.sql` en Azure a las 19:44 (hora de Lima), con los turnos cerrados. `Igv` sigue en 18.
@@ -1870,7 +1870,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Archivos: `lib/costeo-platos-report.js`, `server.js`, `public/js/costeo-platos.js` (`?v=20270102`), `public/dashboard.html`, `test/costeo-platos-report.test.js`.
 - Verificado: suite 143/143; endpoints con lecturas reales de Azure SQL en las 3 empresas (noviembre 2026, 31/12, 01/01 y 15/12 al 01/01), Excel y PDF. Venta
   neta de noviembre: Cocineria 296,372.67, Mar Picante 304,561.76 y Abruzzo 172,670.59. No se revisó la vista en el navegador.
-- Estado: ✅ implementado y en `main` / ⏳ falta confirmar el despliegue.
+- Estado: ✅ en `main` (`f3046ef`) y desplegado, confirmado por el usuario el 02/01/2027.
 
 ---
 
@@ -1906,6 +1906,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 14. Costo VS Venta: ✅ en producción (24/12/2026, `b0bf5ed`), confirmado por el usuario. Las tablas
     `CP_CostosExtra` y `CP_Parametros` ya existen en Azure SQL. Asignar el permiso `costeo_platos` a otros roles
     si corresponde y pedir volver a iniciar sesión. Revisar con el cliente el costo del ARROZ X KG (041964).
+    IGV según la fecha de la venta (02/01/2027): ✅ desplegado (`f3046ef`).
 15. Subir a Tablas Documentos: ✅ en producción (24/12/2026, `0bbaaea`), confirmado por el usuario. El rediseño visual se
     subió a `main` el 24/12/2026 (`8ca7da1`) y ya está desplegado.
 16. Subir a Tablas Documentos, reconocimiento por documento (25/12/2026): ✅ desplegado. Falta analizar con una sesión real un Excel ya subido: `Caja` y
