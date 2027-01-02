@@ -3598,6 +3598,7 @@ const CP_ERROR_SIN_TABLA = 208;
 const CP_SIN_TABLA_MSG = 'Para guardar costos personalizados, ejecute primero sql/setup_costeo_platos.sql en la base de datos.';
 
 // Ventas por plato (réplica de v_ventas100: día operativo hasta las 6 a. m., sin anulados ni tickets no cancelados).
+// vt agrega la tasa de IGV vigente en la fecha de la venta: agrupar siempre también por igvPct.
 const CP_VENTAS_CTE = `
     WITH v AS (
         SELECT d.Codpro, d.Cantidad, d.Subtotal, d.Costo,
@@ -3610,6 +3611,8 @@ const CP_VENTAS_CTE = `
           AND t.NroTicket NOT IN (SELECT Nro FROM dbo.v_Tickets_no_Cancelados)
           AND c.Fecha >= DATEADD(DAY, -2, @inicio) AND c.Fecha < DATEADD(DAY, 2, @fin)
           AND (@codpro IS NULL OR d.Codpro = @codpro)
+    ), vt AS (
+        SELECT v.*, ${costeoPlatos.sqlTasaIgv('v.Fecha')} AS igvPct FROM v
     )`;
 
 function cpAutorizar(req, res, empresaValor) {
@@ -3660,8 +3663,8 @@ async function cpCargarDatos(f, empresa, codpro = null) {
     const pUnidades = pool.request().query('SELECT n_numero, c_describe, conversion FROM dbo.Tablas WHERE n_codtabla = 536');
     const pIgv = pool.request().query("SELECT TOP 1 n_valor FROM dbo.Valores WHERE c_valor = 'Igvv'");
     const pVentas = ventasReq().query(`${CP_VENTAS_CTE}
-        SELECT Codpro, SUM(Cantidad) AS unidades, SUM(Subtotal) AS ventaTotal, SUM(Costo * Cantidad) AS costoErp
-        FROM v WHERE Fecha BETWEEN @inicio AND @fin GROUP BY Codpro`);
+        SELECT Codpro, igvPct, SUM(Cantidad) AS unidades, SUM(Subtotal) AS ventaTotal, SUM(Costo * Cantidad) AS costoErp
+        FROM vt WHERE Fecha BETWEEN @inicio AND @fin GROUP BY Codpro, igvPct`);
     const pExtras = cpConsultaOpcional(req().query(`
         SELECT Id, CodPro, Concepto, Tipo, Valor, Icono FROM dbo.CP_CostosExtra
         WHERE Activo = 1 AND ${codpro ? 'CodPro = @codpro' : "CodPro LIKE @prefijo + '%'"} ORDER BY Id`));
@@ -3723,9 +3726,9 @@ app.post('/api/costeo/costo-venta/plato', isAuthenticated, async (req, res) => {
         const tendencia = await pool.request().input('empresa', sql.Int, f.empresa).input('inicio', sql.Date, inicio)
             .input('fin', sql.Date, f.fechaFin).input('codpro', sql.Char(10), codpro)
             .query(`${CP_VENTAS_CTE}
-                SELECT YEAR(Fecha) AS anio, MONTH(Fecha) AS mes, SUM(Cantidad) AS unidades, SUM(Subtotal) AS ventaTotal,
+                SELECT YEAR(Fecha) AS anio, MONTH(Fecha) AS mes, igvPct, SUM(Cantidad) AS unidades, SUM(Subtotal) AS ventaTotal,
                        SUM(Costo * Cantidad) AS costoErp
-                FROM v WHERE Fecha BETWEEN @inicio AND @fin GROUP BY YEAR(Fecha), MONTH(Fecha)`);
+                FROM vt WHERE Fecha BETWEEN @inicio AND @fin GROUP BY YEAR(Fecha), MONTH(Fecha), igvPct`);
         data.tendencia = tendencia.recordset;
         res.json(costeoPlatos.buildDetalle(data, { filtros: f, codPro: codpro }));
     } catch (e) { cpError(res, e, 'Error en detalle Costo VS Venta:'); }

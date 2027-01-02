@@ -28,6 +28,12 @@
     }
     function fechaPe(iso) { const [y, m, d] = String(iso || '').split('-'); return y ? `${d}/${m}/${y}` : '—'; }
 
+    // "10.5 %" o "10.5 % hasta el 31/12/2026 y 15 % desde el 01/01/2027" si el período cruza un cambio de tasa.
+    function textoIgv(tasas = []) {
+        if (tasas.length < 2) return tasas.length ? `${tasas[0].pct} %` : '—';
+        return tasas.map((t, i) => (i === 0 ? `${t.pct} % hasta el ${fechaPe(t.hasta)}` : `${t.pct} % desde el ${fechaPe(t.desde)}`)).join(', ').replace(/, (?=[^,]*$)/, ' y ');
+    }
+
     async function cpFetch(url, opciones = {}, reintento = true) {
         const res = await fetch(url, opciones);
         if (res.status === 401 && reintento && typeof pedirReingreso === 'function') {
@@ -253,7 +259,7 @@
         const fc = r.foodCostPonderado;
         const tonoFc = fc === null ? 'navy' : fc <= p.foodCostObjetivo ? 'green' : fc <= p.foodCostAlerta ? 'amber' : 'red';
         const kpis = [
-            { id: 'venta', icono: 'fa-cash-register', tono: 'blue', label: 'Venta neta (sin IGV)', valor: r.ventaNeta, fmt: soles, sub: `${entero(r.unidades)} unidades · ${entero(r.platosVendidos)} platos` },
+            { id: 'venta', icono: 'fa-cash-register', tono: 'blue', label: 'Venta neta (sin IGV)', valor: r.ventaNeta, fmt: soles, sub: `${entero(r.unidades)} unidades · ${entero(r.platosVendidos)} platos · IGV ${textoIgv(CP.report.filtros.tasasIgv)}` },
             { id: 'costo', icono: 'fa-basket-shopping', tono: 'amber', label: 'Costo teórico vendido', valor: r.costoTotal, fmt: soles, sub: `Cobertura de costo: ${pct(r.coberturaCostoPct)} de la venta` },
             { id: 'contrib', icono: 'fa-sack-dollar', tono: r.contribucion < 0 ? 'red' : 'green', label: 'Contribución', valor: r.contribucion, fmt: soles, sub: `Margen ponderado ${pct(r.margenPonderado)}` },
             { id: 'fc', icono: 'fa-gauge-high', tono: tonoFc, label: 'Food cost ponderado', valor: fc, fmt: pct, sub: `Objetivo ${pct(p.foodCostObjetivo)} · alerta ${pct(p.foodCostAlerta)}`, gauge: fc },
@@ -612,6 +618,7 @@
                         <div class="cp-fact-strong"><dt>Contribución</dt><dd class="${p.contribucion < 0 ? 'neg' : ''}">${esc(soles(p.contribucion))}</dd></div>
                         ${p.cuadrante ? `<div><dt>Ingeniería de menú</dt><dd><span class="cp-quad-tag" style="--q:${cuadranteInfo(p.cuadrante)?.color}"><i class="fas ${cuadranteInfo(p.cuadrante)?.icono}"></i> ${esc(cuadranteInfo(p.cuadrante)?.etiqueta)}</span> <small>${esc(pct(p.mixPct))} del mix</small></dd></div>` : ''}
                     </dl>
+                    ${p.afecto && d.tasasIgv.some(t => t.pct !== d.igvvPct) ? `<p class="cp-help"><i class="fas fa-circle-info"></i> Ventas del período con IGV de ${esc(textoIgv(d.tasasIgv))}. El precio de carta y el simulador usan el IGV actual (${esc(d.igvvPct)} %).</p>` : ''}
                     <h4><i class="fas fa-chart-line" aria-hidden="true"></i> Últimos 12 meses</h4>
                     <div class="cp-trend-stage"><canvas id="cp-chart-tendencia" aria-label="Tendencia mensual de unidades y precio real"></canvas></div>
                 </section>

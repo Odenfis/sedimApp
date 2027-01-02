@@ -1858,6 +1858,20 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
 - Respaldo: `Productos_antes_igv15` y `Precios_antes_igv15` (no borrar).
 - Estado: ✅ en Azure / ⏳ confirmar en cada POS, tras la primera descarga, que su `Igvv` local sea 15.
 
+**02/01/2027** — Costo VS Venta: IGV según la fecha de la venta
+- La venta neta usa 10 % hasta el 15/02/2026, 10.5 % desde el 16/02/2026 y 15 % desde el 01/01/2027, en el resumen, la ficha, la tendencia mensual y las exportaciones. Un período que
+  cruza un cambio aplica a cada venta su tasa. Antes usaba el `Igvv` actual para todo el historial.
+- Las tasas están en `TASAS_IGV_VENTA` (`lib/costeo-platos-report.js`). Si `Valores.Igvv` vuelve a cambiar, hay que agregar ahí el nuevo tramo.
+- La fecha es la del día operativo (hasta las 6 a. m.), la misma del filtro. Comprobado en los comprobantes: el 31/12 salió todo a 10.5 % y el 01/01 todo a 15 %. El 10/02/2026 salió a 10.5 % de
+  forma aislada y se calcula con 10 %.
+- El precio de carta, el precio sugerido, el margen de carta y el simulador siguen con el `PventaMa` y el `Igvv` actuales.
+- El descuento compara precios finales con IGV: `PventaMa` ya está en base 15 % y compararlo sin IGV con ventas de 2026 ocultaría hasta 4 puntos.
+- La vista, el Excel y el PDF indican la tasa de las ventas del período.
+- Archivos: `lib/costeo-platos-report.js`, `server.js`, `public/js/costeo-platos.js` (`?v=20270102`), `public/dashboard.html`, `test/costeo-platos-report.test.js`.
+- Verificado: suite 143/143; endpoints con lecturas reales de Azure SQL en las 3 empresas (noviembre 2026, 31/12, 01/01 y 15/12 al 01/01), Excel y PDF. Venta
+  neta de noviembre: Cocineria 296,372.67, Mar Picante 304,561.76 y Abruzzo 172,670.59. No se revisó la vista en el navegador.
+- Estado: ✅ implementado y en `main` / ⏳ falta confirmar el despliegue.
+
 ---
 
 ## 7. Próximos pasos
@@ -1917,7 +1931,7 @@ La web replica su lógica en `CP_VENTAS_CTE` (server.js) para filtrar por empres
   cierra las sesiones. Los refresh tokens JWT de la app móvil siguen en memoria (`AlmacenRefreshTokens`).
 - Existe una suite `node:test` para Productos Almacén, Estadística de Venta, Comparativo Banco, Ventas por Tipo de Mesa (incluido el análisis por horas), Estado de Resultados, Ingresos VS Egresos, Costo VS Venta y Subir a Tablas Documentos; aún no
   hay cobertura general del resto del sistema ni linter configurado.
-- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261227b`, `js/recetas.js` y `css/recetas.css` en `20261227`, `js/productos.js` y `css/productos.css` en `20261227`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261227`, `css/costeo-platos.css` y `js/costeo-platos.js` en `20261223`, `js/ive-agrupacion.js` en `20261211`):
+- Los assets del dashboard llevan versión (`style.css?v=…`, `script.js?v=…`, `js/ive-agrupacion.js?v=…`, hoy `script.js` en `20261227b`, `js/recetas.js` y `css/recetas.css` en `20261227`, `js/productos.js` y `css/productos.css` en `20261227`, `js/carga-tablas.js` y `css/carga-tablas.css` en `20261225`, `style.css` en `20261227`, `css/costeo-platos.css` en `20261223` y `js/costeo-platos.js` en `20270102`, `js/ive-agrupacion.js` en `20261211`):
   al modificar cualquiera de ellos, subir ese valor en `public/dashboard.html` para evitar cachés viejas.
 - La migración de roles y empresas está preparada en `sql/`, pero no se ha ejecutado
   desde este entorno contra Azure SQL; los pasos de activación permanecen en la sección 7.

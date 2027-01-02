@@ -195,9 +195,9 @@ function datosEjemplo() {
         ],
         insumos: [insumo('041000', 'PESCADO', 1, 33, 40, 42)],
         ventas: [
-            { Codpro: '040001', unidades: 100, ventaTotal: 6500, costoErp: 1695 },
-            { Codpro: '040002', unidades: 10, ventaTotal: 442, costoErp: 100 },
-            { Codpro: '040003', unidades: 50, ventaTotal: 276.25, costoErp: 100 }
+            { Codpro: '040001', unidades: 100, ventaTotal: 6500, costoErp: 1695, igvPct: 10.5 },
+            { Codpro: '040002', unidades: 10, ventaTotal: 442, costoErp: 100, igvPct: 10.5 },
+            { Codpro: '040003', unidades: 50, ventaTotal: 276.25, costoErp: 100, igvPct: 10.5 }
         ],
         extras: [{ Id: 1, CodPro: '040001', Concepto: 'Aceite', Tipo: 'MONTO', Valor: 1 }]
     };
@@ -247,8 +247,8 @@ test('marca insumos con costo promedio atípico frente al último costo', () => 
 test('buildDetalle devuelve receta, extras y tendencia mensual', () => {
     const data = datosEjemplo();
     data.tendencia = [
-        { anio: 2026, mes: 11, unidades: 100, ventaTotal: 6500, costoErp: 1695 },
-        { anio: 2026, mes: 10, unidades: 0, ventaTotal: 0, costoErp: 0 }
+        { anio: 2026, mes: 11, unidades: 100, ventaTotal: 6500, costoErp: 1695, igvPct: 10.5 },
+        { anio: 2026, mes: 10, unidades: 0, ventaTotal: 0, costoErp: 0, igvPct: 10.5 }
     ];
     const filtros = { empresa: 4, fechaInicio: '2026-11-01', fechaFin: '2026-11-30', costoBase: 'promedio' };
     const d = cp.buildDetalle(data, { filtros, codPro: '040001' });
@@ -273,4 +273,71 @@ test('exporta Excel con las hojas Resumen y Costo VS Venta, y PDF válido', asyn
     const pdf = await cp.createPdfBuffer(r);
     assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
     assert.equal(cp.reportFilename(r, 'xlsx'), 'Costo_VS_Venta_Mar_Picante_2026-11-01_2026-11-30.xlsx');
+});
+
+test('tasa de IGV por fecha: tramos del período y expresión SQL', () => {
+    assert.deepEqual(cp.tasasIgvPeriodo('2026-11-01', '2026-12-31'), [{ pct: 10.5, desde: '2026-11-01', hasta: '2026-12-31' }]);
+    assert.deepEqual(cp.tasasIgvPeriodo('2027-01-01', '2027-01-02'), [{ pct: 15, desde: '2027-01-01', hasta: '2027-01-02' }]);
+    const cruce = cp.tasasIgvPeriodo('2026-12-15', '2027-01-02');
+    assert.deepEqual(cruce, [
+        { pct: 10.5, desde: '2026-12-15', hasta: '2026-12-31' }, { pct: 15, desde: '2027-01-01', hasta: '2027-01-02' }
+    ]);
+    assert.equal(cp.etiquetaTasasIgv(cruce), '10.5 % hasta el 31/12/2026 y 15 % desde el 01/01/2027');
+    assert.equal(cp.sqlTasaIgv('v.Fecha'), "CASE WHEN v.Fecha >= '20270101' THEN 15 WHEN v.Fecha >= '20260216' THEN 10.5 ELSE 10 END");
+    assert.deepEqual(cp.tasasIgvPeriodo('2025-01-01', '2026-02-15').map(t => t.pct), [10]);
+    assert.equal(cp.etiquetaTasasIgv(cp.tasasIgvPeriodo('2026-02-01', '2027-01-02')),
+        '10 % hasta el 15/02/2026, 10.5 % desde el 16/02/2026 y 15 % desde el 01/01/2027');
+});
+
+test('la venta neta usa la tasa de la fecha de la venta aunque Igvv ya sea 15', () => {
+    const data = datosEjemplo();
+    data.igvvPct = 15;
+    data.platos[0].PventaMa = 56.5217;  // misma carta de S/ 65 con IGV de 15 %
+    data.platos[1].Afecto = false;
+    data.ventas = [
+        { Codpro: '040001', igvPct: 10.5, unidades: 100, ventaTotal: 6500, costoErp: 1695 },
+        { Codpro: '040001', igvPct: 15, unidades: 20, ventaTotal: 1300, costoErp: 339 },
+        { Codpro: '040002', igvPct: 15, unidades: 10, ventaTotal: 400, costoErp: 100 }
+    ];
+    const filtros = { empresa: 4, fechaInicio: '2026-12-01', fechaFin: '2027-01-02', costoBase: 'promedio' };
+    const r = cp.buildReport(data, { filtros, empresa: 'Mar Picante', now: AHORA });
+    const ceb = r.platos.find(p => p.codPro === '040001');
+    const neta = 6500 / 1.105 + 1300 / 1.15;
+    assert.equal(ceb.unidades, 120);
+    close(ceb.ventaNeta, neta, 0.01);
+    close(ceb.contribucion, neta - 9 * 120, 0.01);
+    close(ceb.precioConIgv, 65, 0.01);   // carta: tasa actual
+    close(ceb.descuentoPct, 0, 0.01);    // se vendió al precio de carta en ambos años
+    assert.equal(r.platos.find(p => p.codPro === '040002').ventaNeta, 400); // no afecto
+    assert.equal(r.filtros.tasasIgv.length, 2);
+
+    data.tendencia = [
+        { anio: 2027, mes: 1, igvPct: 15, unidades: 20, ventaTotal: 1300, costoErp: 339 },
+        { anio: 2026, mes: 12, igvPct: 10.5, unidades: 100, ventaTotal: 6500, costoErp: 1695 }
+    ];
+    const d = cp.buildDetalle(data, { filtros, codPro: '040001' });
+    assert.deepEqual(d.tendencia.map(t => [t.anio, t.mes, t.precioRealNeto]), [[2026, 12, 58.82], [2027, 1, 56.52]]);
+
+    // Febrero de 2026 tiene dos tasas: se suman en un solo mes.
+    data.tendencia = [
+        { anio: 2026, mes: 2, igvPct: 10.5, unidades: 10, ventaTotal: 650, costoErp: 169.5 },
+        { anio: 2026, mes: 2, igvPct: 10, unidades: 10, ventaTotal: 650, costoErp: 169.5 }
+    ];
+    const feb = cp.buildDetalle(data, { filtros, codPro: '040001' }).tendencia;
+    assert.equal(feb.length, 1);
+    assert.equal(feb[0].unidades, 20);
+    close(feb[0].ventaNeta, 650 / 1.105 + 650 / 1.1, 0.01);
+});
+
+test('detecta el descuento real en ventas de 2026 con la carta ya en base 15', () => {
+    const data = datosEjemplo();
+    data.igvvPct = 15;
+    data.platos[0].PventaMa = 56.5217;
+    data.ventas = [{ Codpro: '040001', igvPct: 10.5, unidades: 100, ventaTotal: 6240, costoErp: 1695 }]; // 62.40 de 65
+    const filtros = { empresa: 4, fechaInicio: '2026-11-01', fechaFin: '2026-11-30', costoBase: 'promedio' };
+    const ceb = cp.buildReport(data, { filtros, empresa: 'Mar Picante', now: AHORA }).platos[0];
+    close(ceb.descuentoPct, 4, 0.01);
+    assert.ok(ceb.avisos.includes('precio_real_menor'));
+    data.ventas[0].igvPct = undefined;
+    assert.throws(() => cp.buildReport(data, { filtros, empresa: 'x', now: AHORA }), /tasa de IGV/);
 });
